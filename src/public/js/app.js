@@ -737,12 +737,25 @@ async function loginAs(role) {
     renderOwnerBatchTable();
     renderOwnerInventoryTable();
     renderOwnerBomCards();
+    renderOwnerShiftPill();
+    // Samakan tombol periode grafik dengan periode aktif
+    ['today', '7d', 'this_month', 'last_month'].forEach(pr => {
+      const cbtn = document.getElementById('btnC_' + pr);
+      if (cbtn) cbtn.className = pr === currentOwnerPeriod
+        ? "px-2.5 py-1 rounded-lg bg-white text-[#0F2C59] shadow-xs transition font-bold"
+        : "px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition font-bold";
+    });
+    const lastBtn = document.getElementById('btnC_last_month');
+    if (lastBtn) lastBtn.textContent = `Bulan Lalu (${monthLabel(-1, true)})`;
     setTimeout(() => drawChart(7), 150);
+    refreshOwnerData();
+    startOwnerAutoRefresh();
   }
 }
 
 function logout() {
   currentRole = null;
+  stopOwnerAutoRefresh();
   document.getElementById('screenKitchen').classList.add('hidden');
   document.getElementById('screenOwner').classList.add('hidden');
   document.getElementById('screenLogin').classList.remove('hidden');
@@ -2419,27 +2432,24 @@ function closeOwnerMobileSidebar() {
 // --- Global Period Filtering State (Owner & Finance) ---
 let currentOwnerPeriod = 'today'; // 'today' | '7d' | 'this_month' | 'last_month'
 
+// Filter batch berdasarkan tanggal asli di ID batch (BAT-YYYYMMDD-NN)
 function getFilteredBatches(period = currentOwnerPeriod) {
-  if (period === 'last_month') {
-    return batchesData.filter(b => (b.id && b.id.includes("202610")) || (b.date && b.date.toLowerCase().includes("okt")));
-  }
-  if (period === 'this_month') {
-    return batchesData.filter(b => (b.id && b.id.includes("202611")) || (b.date && b.date.toLowerCase().includes("nov")));
-  }
-  if (period === '7d') {
-    return batchesData.slice(0, 10);
-  }
-  // 'today' default: match today's YYYYMMDD, or fallback to latest batch date prefix in batchesData
   const now = new Date();
-  const todayPrefix = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  let todayList = batchesData.filter(b => b.id && b.id.includes(todayPrefix));
-  if (todayList.length === 0 && batchesData.length > 0) {
-    const firstId = batchesData[0].id || "";
-    const match = firstId.match(/BAT-(\d{8})/);
-    const latestPrefix = match ? match[1] : "20261113";
-    todayList = batchesData.filter(b => b.id && b.id.includes(latestPrefix));
-  }
-  return todayList;
+  const today = dateKey(now);
+  const thisMonth = today.slice(0, 6);
+  const lastMonth = dateKey(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 6);
+  const start7 = new Date(now);
+  start7.setDate(now.getDate() - 6);
+  const s7 = dateKey(start7);
+
+  return batchesData.filter(b => {
+    const k = getBatchDateKey(b);
+    if (!k) return false;
+    if (period === '7d') return k >= s7 && k <= today;
+    if (period === 'this_month') return k.startsWith(thisMonth);
+    if (period === 'last_month') return k.startsWith(lastMonth);
+    return k === today; // 'today'
+  });
 }
 
 function setOwnerPeriodFilter(period) {
@@ -2470,24 +2480,24 @@ function setOwnerPeriodFilter(period) {
   const chartTitle = document.getElementById('chartTrendTitle');
   const btnExport = document.getElementById('ownerBtnExportCsv');
 
-  let titleText = "Hari Ini (13 Nov 2026)";
+  let titleText = `Hari Ini (${getLiveDateShort()})`;
   let shortTitle = "Hari Ini";
   if (period === '7d') {
     titleText = "7 Hari Terakhir";
     shortTitle = "7 Hari";
   } else if (period === 'this_month') {
-    titleText = "November 2026";
-    shortTitle = "November 2026";
+    titleText = monthLabel(0);
+    shortTitle = monthLabel(0);
   } else if (period === 'last_month') {
-    titleText = "Oktober 2026";
-    shortTitle = "Oktober 2026";
+    titleText = monthLabel(-1);
+    shortTitle = monthLabel(-1);
   }
 
   if (pill) pill.textContent = titleText;
   if (tableTitle) tableTitle.textContent = `Riwayat Lengkap Batch: ${shortTitle}`;
   if (tableSubtitle) {
     tableSubtitle.textContent = period === 'last_month' 
-      ? "Arsip audit batch bulan Oktober 2026 terintegrasi dengan BOM, output riil, dan alasan deviasi."
+      ? `Arsip audit batch bulan ${monthLabel(-1)} terintegrasi dengan BOM, output riil, dan alasan deviasi.`
       : "Terintegrasi dengan nama staf, bahan, target BOM, dan pencatatan alasan berkurangnya hasil.";
   }
   if (chartTitle) chartTitle.textContent = `Grafik Tren Yield Efisiensi Dapur (%) - ${shortTitle}`;
@@ -2521,21 +2531,21 @@ function renderOwnerKpiCards(customBatches = null) {
   const totalActual = batches.reduce((sum, b) => sum + (Number(b.actual) || 0), 0);
   const avgYield = totalBatches > 0 
     ? (batches.reduce((sum, b) => sum + (Number(b.yield) || 0), 0) / totalBatches)
-    : 91.4;
+    : null;
 
   const deviatedList = batches.filter(b => b.status === 'KUNING' || b.status === 'MERAH' || (b.yield && b.yield < 90));
   const deviatedCount = deviatedList.length;
 
   if (elTotalBatchLabel) {
-    if (currentOwnerPeriod === 'last_month') elTotalBatchLabel.textContent = "Total Batch Okt 2026";
-    else if (currentOwnerPeriod === 'this_month') elTotalBatchLabel.textContent = "Total Batch Nov 2026";
+    if (currentOwnerPeriod === 'last_month') elTotalBatchLabel.textContent = `Total Batch ${monthLabel(-1, true)} ${new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).getFullYear()}`;
+    else if (currentOwnerPeriod === 'this_month') elTotalBatchLabel.textContent = `Total Batch ${monthLabel(0, true)} ${new Date().getFullYear()}`;
     else if (currentOwnerPeriod === '7d') elTotalBatchLabel.textContent = "Total Batch 7 Hari";
     else elTotalBatchLabel.textContent = "Total Batch Hari Ini";
   }
 
   if (elTotalBatchVal) elTotalBatchVal.textContent = `${totalBatches} Batch`;
   if (elTotalBatchSub) {
-    elTotalBatchSub.textContent = currentOwnerPeriod === 'last_month' ? "Arsip Produksi Oktober" : `${totalBatches} Selesai • Dapur Operasional`;
+    elTotalBatchSub.textContent = currentOwnerPeriod === 'last_month' ? `Arsip Produksi ${monthLabel(-1)}` : (totalBatches ? `${totalBatches} Selesai • Dapur Operasional` : 'Belum ada batch di periode ini');
   }
 
   if (elTotalOutputVal) elTotalOutputVal.textContent = `${totalActual} Pcs`;
@@ -2549,8 +2559,16 @@ function renderOwnerKpiCards(customBatches = null) {
     }
   }
 
-  if (elAvgYieldVal) elAvgYieldVal.textContent = `${avgYield.toFixed(1)}%`;
-  if (elAvgYieldBadge) {
+  if (avgYield === null) {
+    if (elAvgYieldVal) elAvgYieldVal.textContent = '–';
+    if (elAvgYieldBadge) {
+      elAvgYieldBadge.textContent = '–';
+      elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-slate-50 text-slate-400 flex items-center justify-center font-black text-sm";
+    }
+    if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-slate-400 font-bold">Belum ada batch</span>`;
+  }
+  if (avgYield !== null && elAvgYieldVal) elAvgYieldVal.textContent = `${avgYield.toFixed(1)}%`;
+  if (avgYield !== null && elAvgYieldBadge) {
     elAvgYieldBadge.textContent = `${Math.round(avgYield)}%`;
     if (avgYield >= 90) {
       elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black text-sm";
@@ -2573,6 +2591,8 @@ function renderOwnerKpiCards(customBatches = null) {
       elDeviatedBatchSub.textContent = `${first.id || 'BAT'}: ${Number(first.yield || 0).toFixed(1)}% (${(first.reason || 'Deviasi').split('(')[0].trim()})`;
     }
   }
+
+  renderOwnerAnalytics(batches);
 }
 
 function renderOwnerInventoryTable() {
@@ -2693,42 +2713,15 @@ function drawChart(period = currentOwnerPeriod) {
   canvas.height = height * dpr;
   ctx.scale(dpr, dpr);
 
-  let data = [];
-  if (period === 'last_month') {
-    data = [
-      { date: '5 Okt', yield: 96.5 },
-      { date: '10 Okt', yield: 93.0 },
-      { date: '15 Okt', yield: 97.5 },
-      { date: '20 Okt', yield: 86.2 },
-      { date: '25 Okt', yield: 96.0 },
-      { date: '28 Okt', yield: 98.9 },
-      { date: '31 Okt', yield: 94.5 }
-    ];
-  } else if (period === 'this_month') {
-    data = [
-      { date: '1 Nov', yield: 94.0 },
-      { date: '4 Nov', yield: 92.5 },
-      { date: '7 Nov', yield: 94.2 },
-      { date: '8 Nov', yield: 88.5 },
-      { date: '9 Nov', yield: 96.0 },
-      { date: '10 Nov', yield: 91.0 },
-      { date: '11 Nov', yield: 86.4 },
-      { date: '12 Nov', yield: 95.1 },
-      { date: '13 Nov', yield: 97.4 }
-    ];
-  } else if (period === 'today') {
-    const todayList = getFilteredBatches('today');
-    if (todayList.length > 0) {
-      data = todayList.slice().reverse().map(b => ({
-        date: `B-${b.id.split('-').pop()}`,
-        yield: Number(b.yield) || 95
-      }));
-    } else {
-      data = chartTrendHistory;
-    }
-  } else {
-    // 7d default
-    data = chartTrendHistory;
+  const data = getChartTrendData(period);
+  if (!data.length) {
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Belum ada batch di periode ini', width / 2, height / 2);
+    ctx.textAlign = 'left';
+    return;
   }
 
   const pad = { top: 25, right: 25, bottom: 35, left: 45 };
@@ -2743,6 +2736,7 @@ function drawChart(period = currentOwnerPeriod) {
   const getX = idx => pad.left + (idx / Math.max(1, data.length - 1)) * cWidth;
 
   // Grid
+  ctx.textAlign = 'left';
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1;
   ctx.fillStyle = '#94a3b8';
@@ -2896,6 +2890,670 @@ window.backspacePinInput = backspacePinInput;
 window.handlePinLogin = handlePinLogin;
 window.loginAs = loginAs;
 window.logout = logout;
+
+// =========================================================================
+// TAMBAHAN DASHBOARD OWNER: DETEKSI ANOMALI, TINDAK LANJUT, ANALISIS
+// KERUGIAN & PEMBARUAN OTOMATIS (logika sisi dashboard saja, tanpa
+// mengubah API / database)
+// =========================================================================
+
+function escHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function formatRp(n) {
+  const v = Math.round(Number(n) || 0);
+  if (v >= 1000000) return `Rp${(v / 1000000).toFixed(1).replace('.', ',')}jt`;
+  if (v >= 1000) return `Rp${Math.round(v / 1000)}rb`;
+  return `Rp${v}`;
+}
+
+function getCloseDayRecord() {
+  let closeRec = storeStatusData.closeDayRecord;
+  if (!closeRec) {
+    try {
+      const saved = localStorage.getItem('jeol_close_day_record');
+      if (saved) closeRec = JSON.parse(saved);
+    } catch {}
+  }
+  return closeRec;
+}
+
+const RAG_STYLE = {
+  hijau:  { dot: 'bg-emerald-500', text: 'text-emerald-700', soft: 'bg-emerald-50', label: 'Aman' },
+  kuning: { dot: 'bg-amber-500',   text: 'text-amber-700',   soft: 'bg-amber-50',   label: 'Waspada' },
+  merah:  { dot: 'bg-red-500',     text: 'text-red-700',     soft: 'bg-red-50',     label: 'Kritis' }
+};
+
+function worstLevel(levels) {
+  if (levels.includes('merah')) return 'merah';
+  if (levels.includes('kuning')) return 'kuning';
+  return 'hijau';
+}
+
+// --- Tanggal asli batch -----------------------------------------------------
+
+const ID_MONTHS = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
+const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+function parseIdDate(str) {
+  const m = String(str || '').trim().match(/^(\d{1,2})\s+([A-Za-z]+)\.?\s+(\d{4})/);
+  if (!m) return null;
+  const mon = m[2].slice(0, 3).toLowerCase();
+  let mi = ID_MONTHS.indexOf(mon);
+  if (mi < 0) mi = EN_MONTHS.indexOf(mon);
+  return mi < 0 ? null : new Date(Number(m[3]), mi, Number(m[1]));
+}
+
+function dateKey(d) {
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// Tanggal batch diambil dari ID (BAT-YYYYMMDD-NN), cadangan dari field date
+function getBatchDateKey(b) {
+  const m = String(b.id || b.batchId || '').match(/(\d{8})/);
+  if (m) return m[1];
+  const d = parseIdDate(b.date);
+  return d ? dateKey(d) : null;
+}
+
+function monthLabel(offset = 0, short = false) {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  return d.toLocaleDateString('id-ID', short ? { month: 'short' } : { month: 'long', year: 'numeric' });
+}
+
+// Data tren yield dari batch asli: per batch (hari ini) atau per hari (periode lain)
+function getChartTrendData(period = currentOwnerPeriod) {
+  // Panggilan lama drawChart(7) → ikuti periode yang sedang dipilih owner
+  if (typeof period !== 'string') period = currentOwnerPeriod;
+  const batches = getFilteredBatches(period);
+  if (period === 'today') {
+    return batches.slice()
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+      .map(b => ({ date: `B-${String(b.id).split('-').pop()}`, yield: Number(b.yield) || 0 }));
+  }
+  const byDay = {};
+  batches.forEach(b => {
+    const k = getBatchDateKey(b);
+    (byDay[k] = byDay[k] || []).push(b);
+  });
+  return Object.keys(byDay).sort().map(k => {
+    const d = new Date(Number(k.slice(0, 4)), Number(k.slice(4, 6)) - 1, Number(k.slice(6, 8)));
+    return {
+      date: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+      yield: Math.round(weightedYield(byDay[k]) * 10) / 10
+    };
+  });
+}
+
+// --- Helper data batch -------------------------------------------------------
+
+function resolveProductKey(b) {
+  if (b.productKey) return b.productKey;
+  const lower = (b.product || '').toLowerCase();
+  if (lower.includes('batagor')) return 'batagor';
+  if (lower.includes('crispy')) return 'pempek_crispy';
+  if (lower.includes('lenjer')) return 'pempek_lenjer';
+  if (lower.includes('adaan')) return 'pempek_adaan';
+  return lower || 'lainnya';
+}
+
+function getHppPerPcs(productKey) {
+  const r = (recipesData && recipesData[productKey]) || null;
+  const p = productsData[productKey] || null;
+  return Number(r?.estHpp) || Number(p?.estHpp) || 0;
+}
+
+// Kehilangan produksi satu batch (pcs & rupiah, berdasarkan HPP resep)
+function getBatchLoss(b) {
+  const pcs = Math.max(0, (Number(b.target) || 0) - (Number(b.actual) || 0));
+  return { pcs, rp: pcs * getHppPerPcs(resolveProductKey(b)) };
+}
+
+function cleanReason(reason) {
+  return (reason || '').split('(')[0].trim();
+}
+
+function weightedYield(batches) {
+  const t = batches.reduce((s, b) => s + (Number(b.target) || 0), 0);
+  const a = batches.reduce((s, b) => s + (Number(b.actual) || 0), 0);
+  return t > 0 ? (a / t) * 100 : null;
+}
+
+// Kebutuhan bahan per 1 batch, diturunkan dari resep (BOM) aktif
+function getMaterialNeedPerBatch(materialName) {
+  const keywords = ['tenggiri', 'kulit', 'tapioka', 'tahu', 'bumbu'];
+  const lower = (materialName || '').toLowerCase();
+  const kw = keywords.find(k => lower.includes(k));
+  if (!kw) return null;
+  const recipes = Object.values((recipesData && Object.keys(recipesData).length) ? recipesData : LOCAL_MENU_DB);
+  let need = 0;
+  recipes.forEach(r => (r.ingredients || []).forEach(ing => {
+    if ((ing.name || '').toLowerCase().includes(kw)) need = Math.max(need, Number(ing.qty) || 0);
+  }));
+  return need || null;
+}
+
+// --- Penyimpanan tindak lanjut anomali ----------------------------------------
+// Disimpan di browser (localStorage). Bila nanti backend menyediakan endpoint,
+// cukup ganti isi load() / save() di objek ini.
+const AnomalyActionStore = {
+  KEY: 'jeol_owner_anomaly_actions',
+  load() {
+    try { return JSON.parse(localStorage.getItem(this.KEY) || '{}') || {}; } catch { return {}; }
+  },
+  save(map) {
+    try { localStorage.setItem(this.KEY, JSON.stringify(map)); } catch {}
+  },
+  mark(anomaly, note) {
+    const map = this.load();
+    map[anomaly.key] = {
+      key: anomaly.key, note, at: new Date().toISOString(),
+      level: anomaly.level, area: anomaly.area, title: anomaly.title, detail: anomaly.detail
+    };
+    this.save(map);
+  },
+  unmark(key) {
+    const map = this.load();
+    delete map[key];
+    this.save(map);
+  }
+};
+
+/**
+ * Deteksi anomali berbasis aturan + statistik sederhana.
+ * Setiap anomali: { key, level: 'merah'|'kuning', area, title, detail, action?, handled? }
+ */
+function detectOwnerAnomalies(period = currentOwnerPeriod) {
+  const list = [];
+  const batches = getFilteredBatches(period);
+  const todayKey = dateKey(new Date());
+
+  // A. PRODUKSI: yield per batch + nilai kerugian
+  const flaggedBatch = {};
+  batches.forEach(b => {
+    const y = Number(b.yield) || 0;
+    const reason = cleanReason(b.reason);
+    const loss = getBatchLoss(b);
+    const rpText = loss.rp ? ` · rugi ≈ ${formatRp(loss.rp)}` : '';
+    let item = null;
+    if (y < 80) {
+      item = { level: 'merah', title: `${b.product} yield ${y}%`, detail: `${b.id} · ${reason || 'tanpa alasan'}${rpText}` };
+    } else if (y < 90) {
+      item = { level: 'kuning', title: `${b.product} yield ${y}%`, detail: `${b.id} · ${reason || 'tanpa alasan'}${rpText}` };
+    } else if (y > 105) {
+      item = { level: 'kuning', title: `${b.product} hasil lebih ${y}%`, detail: `${b.id} · melebihi target, cek ukuran/takaran` };
+    }
+    if (item) {
+      item.key = `batch:${b.id}`;
+      item.area = 'Produksi';
+      item.action = { label: 'Lihat batch', fn: "setOwnerTab('batches')" };
+      flaggedBatch[b.id] = item;
+      list.push(item);
+    }
+  });
+
+  // B. PRODUKSI: outlier statistik (z-score yield dalam periode)
+  if (batches.length >= 4) {
+    const ys = batches.map(b => Number(b.yield) || 0);
+    const mean = ys.reduce((a, v) => a + v, 0) / ys.length;
+    const sd = Math.sqrt(ys.reduce((a, v) => a + (v - mean) ** 2, 0) / ys.length);
+    if (sd > 0) {
+      batches.forEach(b => {
+        const z = ((Number(b.yield) || 0) - mean) / sd;
+        if (Math.abs(z) >= 2) {
+          if (flaggedBatch[b.id]) {
+            flaggedBatch[b.id].detail += ' · di luar pola';
+          } else {
+            list.push({ key: `outlier:${b.id}`, level: 'kuning', area: 'Produksi', title: `${b.product} di luar pola`, detail: `${b.id} · yield ${b.yield}% vs rata-rata ${mean.toFixed(1)}%`, action: { label: 'Lihat batch', fn: "setOwnerTab('batches')" } });
+          }
+        }
+      });
+    }
+  }
+
+  // C. PRODUKSI: penyebab yang berulang (muncul lagi → terbuka lagi)
+  const reasonCount = {};
+  batches.forEach(b => {
+    const r = cleanReason(b.reason);
+    if (r && !/^normal/i.test(r)) reasonCount[r] = (reasonCount[r] || 0) + 1;
+  });
+  Object.entries(reasonCount).forEach(([r, n]) => {
+    if (n >= 2) list.push({ key: `reason:${r}:${n}`, level: 'kuning', area: 'Produksi', title: `"${r}" terulang ${n}x`, detail: 'Masalah sama berulang, perlu tindakan akar masalah' });
+  });
+
+  // D. PRODUKSI: tren yield menurun
+  const trend = getChartTrendData(period);
+  if (trend.length >= 3) {
+    const [a, b, c] = trend.slice(-3).map(p => p.yield);
+    if (a > b && b > c && c < 90) {
+      list.push({ key: `trend:${trend[trend.length - 1].date}`, level: 'kuning', area: 'Produksi', title: 'Yield turun 3x berturut-turut', detail: `${a}% → ${b}% → ${c}%` });
+    }
+  }
+
+  // E. NERACA STOK (siklus yang sedang berjalan = hari ini)
+  if (cycleData && cycleData.masukProduksi !== undefined) {
+    const todayOutput = batchesData.filter(b => getBatchDateKey(b) === todayKey).reduce((s, b) => s + (Number(b.actual) || 0), 0);
+    const diffProd = todayOutput - (Number(cycleData.masukProduksi) || 0);
+    if (diffProd !== 0 && todayOutput > 0) {
+      list.push({ key: `neraca:${todayKey}:${diffProd}`, level: 'merah', area: 'Stok', title: 'Produksi belum masuk neraca', detail: `Log batch hari ini ${todayOutput} pcs, neraca ${cycleData.masukProduksi} pcs (beda ${Math.abs(diffProd)})`, action: { label: 'Cek stok', fn: "setOwnerInventorySubtab('history')" } });
+    }
+
+    const expected = (cycleData.stokAwal || 0) + (cycleData.masukProduksi || 0) - (cycleData.keluarPenjualanRandu || 0) - (cycleData.keluarSampel || 0);
+    if (cycleData.sisaAkhirBuku !== undefined && expected !== cycleData.sisaAkhirBuku) {
+      list.push({ key: `rumus:${todayKey}`, level: 'merah', area: 'Stok', title: 'Rumus neraca tidak cocok', detail: `Hitungan ${expected} pcs, tercatat ${cycleData.sisaAkhirBuku} pcs` });
+    }
+
+    // Rincian per produk harus konsisten dengan total neraca
+    const rows = Array.isArray(cycleData.productsBreakdown) ? cycleData.productsBreakdown : [];
+    const negatives = rows.filter(p => Number(p.sisaAkhir) < 0);
+    if (negatives.length) {
+      list.push({
+        key: `minus:${todayKey}:${negatives.map(p => p.key + p.sisaAkhir).join(',')}`,
+        level: 'merah', area: 'Stok',
+        title: `Stok minus di ${negatives.length} produk`,
+        detail: negatives.map(p => `${p.name} ${p.sisaAkhir}`).join(' · '),
+        action: { label: 'Cek stok', fn: "setOwnerInventorySubtab('history')" }
+      });
+    }
+    if (rows.length && cycleData.sisaAkhirBuku !== undefined) {
+      const sumRows = rows.reduce((s, p) => s + (Number(p.sisaAkhir) || 0), 0);
+      if (sumRows !== Number(cycleData.sisaAkhirBuku)) {
+        list.push({ key: `rincian:${todayKey}:${sumRows}`, level: 'merah', area: 'Stok', title: 'Rincian per produk ≠ total neraca', detail: `Jumlah per produk ${sumRows} pcs, total neraca ${cycleData.sisaAkhirBuku} pcs` });
+      }
+    }
+
+    // Stok di lokasi (freezer produk jadi + kedai) vs hitungan fisik neraca
+    const locs = locationsData || {};
+    const sumLoc = items => (items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
+    const locFreezer = sumLoc(locs.freezer_produk_jadi?.items);
+    const locKedai = sumLoc(locs.kedai_outlet?.items);
+    const fisik = Number(cycleData.totalFisikHitung ?? ((cycleData.sisaFisikKedai || 0) + (cycleData.sisaFisikFreezer || 0)));
+    if ((locFreezer || locKedai) && locFreezer + locKedai !== fisik) {
+      list.push({ key: `lokasi:${todayKey}:${locFreezer + locKedai}:${fisik}`, level: 'kuning', area: 'Stok', title: 'Stok per lokasi ≠ neraca', detail: `Lokasi ${locFreezer + locKedai} pcs (freezer ${locFreezer} · kedai ${locKedai}), neraca fisik ${fisik} pcs`, action: { label: 'Cek stok', fn: "setOwnerInventorySubtab('finished')" } });
+    }
+
+    const closeRec = getCloseDayRecord();
+    const selisih = (!storeStatusData.isStoreOpened && closeRec) ? Number(closeRec.difference) || 0 : (Number(cycleData.selisih) || 0);
+    if (selisih !== 0) {
+      list.push({ key: `opname:${todayKey}:${selisih}`, level: Math.abs(selisih) > 5 ? 'merah' : 'kuning', area: 'Stok', title: `Selisih opname ${selisih > 0 ? '+' : ''}${selisih} pcs`, detail: 'Hitung fisik tidak sama dengan catatan buku' });
+    }
+
+    const jual = Number(cycleData.keluarPenjualanRandu) || 0;
+    const sampel = Number(cycleData.keluarSampel) || 0;
+    if (jual > 0 && sampel / jual > 0.05) {
+      list.push({ key: `sampel:${todayKey}`, level: 'kuning', area: 'Penjualan', title: `Sampel ${((sampel / jual) * 100).toFixed(1)}% dari penjualan`, detail: `${sampel} pcs tester vs ${jual} pcs terjual (batas 5%)` });
+    }
+    if ((Number(cycleData.masukProduksi) || 0) > 0 && jual === 0) {
+      list.push({ key: `randu:${todayKey}`, level: 'kuning', area: 'Penjualan', title: 'Penjualan Randu belum disinkron', detail: 'Ada produksi hari ini, tapi belum ada data kasir', action: { label: 'Sinkron', fn: 'openImportRanduModal()' } });
+    }
+  }
+
+  // F. STOK KEDAI: menu hampir habis
+  const locs = locationsData || {};
+  (locs.kedai_outlet?.items || []).forEach(i => {
+    if (Number(i.qty) <= 15) {
+      list.push({ key: `kedai:${i.name}:${i.qty}`, level: Number(i.qty) <= 5 ? 'merah' : 'kuning', area: 'Stok', title: `${i.name} sisa ${i.qty} pcs`, detail: 'Stok kedai di batas kritis (≤15)', action: { label: 'Transfer', fn: 'openTransferModal()' } });
+    }
+  });
+
+  // G. BAHAN BAKU: cukup untuk berapa batch
+  [...(locs.freezer_dapur?.items || []), ...(locs.gudang_kering?.items || [])].forEach(i => {
+    const need = getMaterialNeedPerBatch(i.name);
+    if (!need) return;
+    const qty = Number(i.qty) || 0;
+    const batchesLeft = qty / need;
+    if (batchesLeft < 2) {
+      list.push({
+        key: `bahan:${i.name}:${qty}`,
+        level: batchesLeft < 1 ? 'merah' : 'kuning',
+        area: 'Bahan',
+        title: `${i.name} ${qty} ${i.unit || ''}`.trim(),
+        detail: qty <= 0 ? 'Habis, dapur tidak bisa produksi' : batchesLeft < 1 ? 'Tidak cukup untuk 1 batch' : `Hanya cukup ±${Math.floor(batchesLeft)} batch`,
+        action: { label: 'Restock', fn: 'openRestockModal()' }
+      });
+    }
+  });
+
+  const actions = AnomalyActionStore.load();
+  list.forEach(a => { a.handled = actions[a.key] || null; });
+  return list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'merah' ? -1 : 1));
+}
+
+// --- Panel anomali: daftar terbuka + riwayat tindakan --------------------------
+
+let currentAnomalyFilter = 'all'; // 'all' | 'merah' | 'kuning' | 'riwayat'
+let renderedAnomalies = [];
+let renderedHistory = [];
+
+function setAnomalyFilter(f) {
+  currentAnomalyFilter = f;
+  renderOwnerAnomalies();
+}
+
+function formatActionTime(iso) {
+  try {
+    return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  } catch { return ''; }
+}
+
+function renderOwnerAnomalies() {
+  const listEl = document.getElementById('anomalyList');
+  if (!listEl) return;
+  const all = detectOwnerAnomalies();
+  const open = all.filter(a => !a.handled);
+  const nMerah = open.filter(a => a.level === 'merah').length;
+  const nKuning = open.filter(a => a.level === 'kuning').length;
+
+  const badge = document.getElementById('anomalyCountBadge');
+  if (badge) {
+    if (!open.length) {
+      badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
+      badge.textContent = '✓ Tidak ada anomali';
+    } else {
+      const st = RAG_STYLE[nMerah ? 'merah' : 'kuning'];
+      badge.className = `text-[11px] font-bold px-2.5 py-0.5 rounded-full ${st.soft} ${st.text} border ${nMerah ? 'border-red-200' : 'border-amber-200'}`;
+      badge.textContent = [nMerah ? `${nMerah} Kritis` : '', nKuning ? `${nKuning} Waspada` : ''].filter(Boolean).join(' • ');
+    }
+  }
+
+  const history = Object.values(AnomalyActionStore.load()).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+  document.querySelectorAll('#anomalyFilterBtns button').forEach(btn => {
+    const f = btn.dataset.f;
+    if (f === 'riwayat') btn.textContent = history.length ? `Riwayat (${history.length})` : 'Riwayat';
+    btn.className = f === currentAnomalyFilter
+      ? 'px-2.5 py-1 rounded-lg bg-white text-[#0F2C59] shadow-xs transition font-bold'
+      : 'px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition font-bold';
+  });
+
+  // Tampilan riwayat tindakan
+  if (currentAnomalyFilter === 'riwayat') {
+    renderedHistory = history;
+    if (!history.length) {
+      listEl.innerHTML = `
+        <div class="p-6 text-center">
+          <div class="text-2xl">📝</div>
+          <div class="font-bold text-slate-700 text-xs mt-1">Belum ada tindakan tercatat</div>
+          <div class="text-[11px] text-slate-400">Klik "✓ Tindak" pada anomali untuk mencatat penanganan.</div>
+        </div>`;
+      return;
+    }
+    const activeKeys = new Set(all.map(a => a.key));
+    listEl.innerHTML = history.map((h, idx) => {
+      const st = RAG_STYLE[h.level] || RAG_STYLE.kuning;
+      const stillThere = activeKeys.has(h.key);
+      return `
+        <div class="flex items-start gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+          <span class="w-6 h-6 rounded-full bg-emerald-100 text-emerald-700 text-xs font-black flex items-center justify-center shrink-0 mt-0.5">✓</span>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${st.soft} ${st.text}">${escHtml(h.area)}</span>
+              <span class="font-bold text-slate-800 text-xs sm:text-sm">${escHtml(h.title)}</span>
+            </div>
+            <div class="text-xs text-slate-700 mt-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">${escHtml(h.note || '-')}</div>
+            <div class="text-[11px] text-slate-400 mt-1">
+              ${formatActionTime(h.at)} ·
+              ${stillThere ? '<span class="text-amber-600 font-semibold">masalah masih terdeteksi</span>' : '<span class="text-emerald-600 font-semibold">sudah normal</span>'}
+            </div>
+          </div>
+          <button onclick="reopenAnomaly(${idx})" class="shrink-0 text-[11px] font-bold px-2 py-1 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 transition">Buka lagi</button>
+        </div>`;
+    }).join('');
+    return;
+  }
+
+  // Tampilan anomali terbuka
+  const shown = currentAnomalyFilter === 'all' ? open : open.filter(a => a.level === currentAnomalyFilter);
+  renderedAnomalies = shown;
+
+  if (!shown.length) {
+    const nHandled = all.length - open.length;
+    listEl.innerHTML = `
+      <div class="p-6 text-center">
+        <div class="text-2xl">✅</div>
+        <div class="font-bold text-slate-700 text-xs mt-1">${open.length ? 'Tidak ada di kategori ini' : 'Tidak ada anomali terbuka'}</div>
+        <div class="text-[11px] text-slate-400">${nHandled ? `${nHandled} anomali sudah ditindak · lihat Riwayat` : 'Produksi, stok, dan bahan baku berjalan normal.'}</div>
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = shown.map((a, idx) => {
+    const st = RAG_STYLE[a.level];
+    return `
+      <div class="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+        <span class="w-1.5 self-stretch rounded-full ${st.dot} shrink-0"></span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${st.soft} ${st.text}">${escHtml(a.area)}</span>
+            <span class="font-bold text-slate-800 text-xs sm:text-sm">${escHtml(a.title)}</span>
+          </div>
+          <div class="text-[11px] text-slate-500 mt-0.5">${escHtml(a.detail)}</div>
+        </div>
+        <div class="flex flex-col sm:flex-row items-stretch gap-1.5 shrink-0">
+          ${a.action ? `<button onclick="${a.action.fn}" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition">${escHtml(a.action.label)} →</button>` : ''}
+          <button onclick="openAnomalyActionModal(${idx})" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition">✓ Tindak</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+// --- Modal catat tindakan -------------------------------------------------------
+
+let pendingAnomalyAction = null;
+
+const ACTION_PRESETS = {
+  Produksi: ['Karyawan sudah diarahkan', 'Resep/takaran dicek ulang', 'Komplain ke supplier'],
+  Stok: ['Sudah dicek fisik', 'Transfer stok dilakukan', 'Data dikoreksi tim'],
+  Bahan: ['Restock sudah dipesan', 'Restock sudah diterima'],
+  Penjualan: ['Data Randu sudah disinkron', 'Sampel sudah dikonfirmasi']
+};
+
+function openAnomalyActionModal(idx) {
+  const a = renderedAnomalies[idx];
+  if (!a) return;
+  pendingAnomalyAction = a;
+  const st = RAG_STYLE[a.level];
+  document.getElementById('anomalyActionTitle').textContent = a.title;
+  document.getElementById('anomalyActionDetail').textContent = a.detail;
+  const lvl = document.getElementById('anomalyActionLevel');
+  lvl.className = `text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${st.soft} ${st.text}`;
+  lvl.textContent = `${a.area} · ${st.label}`;
+  const note = document.getElementById('anomalyActionNote');
+  note.value = '';
+  document.getElementById('anomalyActionPresets').innerHTML = (ACTION_PRESETS[a.area] || []).concat(['Dicek, tidak masalah']).map(p =>
+    `<button type="button" onclick="document.getElementById('anomalyActionNote').value=this.textContent" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200">${escHtml(p)}</button>`
+  ).join('');
+  document.getElementById('modalAnomalyAction').classList.remove('hidden');
+  setTimeout(() => note.focus(), 50);
+}
+
+function closeAnomalyActionModal() {
+  document.getElementById('modalAnomalyAction').classList.add('hidden');
+  pendingAnomalyAction = null;
+}
+
+function saveAnomalyAction() {
+  if (!pendingAnomalyAction) return;
+  const note = document.getElementById('anomalyActionNote').value.trim();
+  if (!note) {
+    document.getElementById('anomalyActionNote').focus();
+    showToast('Catatan wajib diisi', 'Tulis singkat apa yang sudah dilakukan.', 'info');
+    return;
+  }
+  AnomalyActionStore.mark(pendingAnomalyAction, note);
+  const title = pendingAnomalyAction.title;
+  closeAnomalyActionModal();
+  renderOwnerAnomalies();
+  showToast('Tindakan tercatat', title, 'success');
+}
+
+function reopenAnomaly(idx) {
+  const h = renderedHistory[idx];
+  if (!h) return;
+  AnomalyActionStore.unmark(h.key);
+  renderOwnerAnomalies();
+}
+
+// --- Penyebab kerugian (Pareto) -------------------------------------------------
+
+function renderOwnerPareto(batches) {
+  const el = document.getElementById('ownerParetoList');
+  if (!el) return;
+  const groups = {};
+  batches.forEach(b => {
+    const loss = getBatchLoss(b);
+    if (loss.pcs <= 0) return;
+    const r = cleanReason(b.reason) || 'Tanpa alasan';
+    const key = /^normal/i.test(r) ? 'Selisih kecil (normal)' : r;
+    groups[key] = groups[key] || { reason: key, pcs: 0, rp: 0, n: 0 };
+    groups[key].pcs += loss.pcs;
+    groups[key].rp += loss.rp;
+    groups[key].n += 1;
+  });
+  const rows = Object.values(groups).sort((a, b) => b.rp - a.rp);
+  const total = rows.reduce((s, r) => s + r.rp, 0);
+  const totalEl = document.getElementById('ownerParetoTotal');
+  if (totalEl) {
+    totalEl.textContent = total ? `Total ${formatRp(total)}` : '';
+    totalEl.classList.toggle('hidden', !total);
+  }
+
+  if (!rows.length) {
+    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Tidak ada kehilangan produksi di periode ini.</div>`;
+    return;
+  }
+  let cum = 0;
+  el.innerHTML = rows.slice(0, 5).map((r, i) => {
+    const pct = (r.rp / total) * 100;
+    cum += pct;
+    return `
+      <div>
+        <div class="flex items-baseline justify-between gap-2 text-xs">
+          <span class="font-semibold text-slate-700 truncate">${i + 1}. ${escHtml(r.reason)}</span>
+          <span class="font-bold text-slate-800 shrink-0">${formatRp(r.rp)}</span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden">
+          <div class="h-full rounded-full ${i === 0 ? 'bg-red-500' : 'bg-amber-400'}" style="width:${pct.toFixed(1)}%"></div>
+        </div>
+        <div class="text-[10px] text-slate-400 mt-0.5">${r.pcs} pcs · ${r.n} batch · ${pct.toFixed(0)}% (kumulatif ${cum.toFixed(0)}%)</div>
+      </div>`;
+  }).join('');
+}
+
+// --- Yield per produk -------------------------------------------------------------
+
+function renderOwnerProductYield(batches) {
+  const el = document.getElementById('ownerProductYieldList');
+  if (!el) return;
+  const groups = {};
+  batches.forEach(b => {
+    const k = resolveProductKey(b);
+    groups[k] = groups[k] || { name: b.product || k, list: [] };
+    groups[k].list.push(b);
+  });
+  const rows = Object.values(groups).map(g => ({
+    name: g.name,
+    n: g.list.length,
+    y: weightedYield(g.list),
+    rp: g.list.reduce((s, b) => s + getBatchLoss(b).rp, 0)
+  })).filter(r => r.y !== null).sort((a, b) => a.y - b.y);
+
+  if (!rows.length) {
+    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Belum ada batch di periode ini.</div>`;
+    return;
+  }
+  const pos = v => Math.max(0, Math.min(100, ((v - 70) / 45) * 100)); // skala 70%–115%
+  el.innerHTML = rows.map(r => {
+    const lvl = r.y >= 90 && r.y <= 105 ? 'hijau' : r.y >= 80 ? 'kuning' : 'merah';
+    const st = RAG_STYLE[lvl];
+    return `
+      <div>
+        <div class="flex items-baseline justify-between gap-2 text-xs">
+          <span class="font-semibold text-slate-700 truncate">${escHtml(r.name)}</span>
+          <span class="font-black ${st.text} shrink-0">${r.y.toFixed(1)}%</span>
+        </div>
+        <div class="relative h-2 rounded-full bg-slate-100 mt-1">
+          <div class="absolute inset-y-0 left-0 rounded-full ${st.dot}" style="width:${pos(r.y).toFixed(1)}%"></div>
+          <div class="absolute -top-0.5 -bottom-0.5 w-0.5 bg-slate-500" style="left:${pos(90).toFixed(1)}%" title="Target 90%"></div>
+        </div>
+        <div class="text-[10px] text-slate-400 mt-0.5">${r.n} batch${r.rp ? ` · rugi ${formatRp(r.rp)}` : ''}</div>
+      </div>`;
+  }).join('');
+}
+
+// Dipanggil setiap kali KPI owner dirender ulang
+function renderOwnerAnalytics(batches = null) {
+  const list = batches || getFilteredBatches(currentOwnerPeriod);
+  renderOwnerAnomalies();
+  renderOwnerPareto(list);
+  renderOwnerProductYield(list);
+}
+
+// --- Pembaruan otomatis (real-time) -------------------------------------------------
+// Data owner diambil ulang tiap 15 detik dan setiap kali tab dibuka kembali.
+const OWNER_REFRESH_MS = 15000;
+let ownerRefreshTimer = null;
+let ownerRefreshing = false;
+
+function renderOwnerShiftPill() {
+  const pill = document.getElementById('ownerHeaderShiftPill');
+  if (!pill) return;
+  const opened = getStoreOpenedState();
+  pill.className = opened
+    ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1.5'
+    : 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1.5';
+  pill.innerHTML = `<span class="w-2 h-2 rounded-full ${opened ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span><span>${opened ? 'Shift Aktif' : 'Shift Ditutup'}</span>`;
+}
+
+async function refreshOwnerData() {
+  if (currentRole !== 'owner' || ownerRefreshing) return;
+  ownerRefreshing = true;
+  const ind = document.getElementById('ownerLastUpdated');
+  try {
+    await fetchStoreStatus();
+    await fetchInventorySummary();
+    await fetchBatches();
+    if (typeof fetchMaterialLogs === 'function') await fetchMaterialLogs();
+    renderOwnerStoreStatus();
+    renderOwnerShiftPill();
+    updateCycleDOM();
+    renderOwnerKpiCards();
+    renderOwnerBatchTable();
+    renderOwnerInventoryTable();
+    renderMultiLocationCards();
+    drawChart(currentOwnerPeriod);
+    if (ind) ind.textContent = `Diperbarui ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+  } catch (err) {
+    if (ind) ind.textContent = 'Gagal memperbarui, mencoba lagi…';
+  } finally {
+    ownerRefreshing = false;
+  }
+}
+
+function startOwnerAutoRefresh() {
+  stopOwnerAutoRefresh();
+  ownerRefreshTimer = setInterval(() => {
+    if (!document.hidden) refreshOwnerData();
+  }, OWNER_REFRESH_MS);
+}
+
+function stopOwnerAutoRefresh() {
+  if (ownerRefreshTimer) clearInterval(ownerRefreshTimer);
+  ownerRefreshTimer = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && currentRole === 'owner') refreshOwnerData();
+});
+
+window.setAnomalyFilter = setAnomalyFilter;
+window.openAnomalyActionModal = openAnomalyActionModal;
+window.closeAnomalyActionModal = closeAnomalyActionModal;
+window.saveAnomalyAction = saveAnomalyAction;
+window.reopenAnomaly = reopenAnomaly;
+window.refreshOwnerData = refreshOwnerData;
+
 window.setOwnerTab = setOwnerTab;
 window.toggleOwnerMobileSidebar = toggleOwnerMobileSidebar;
 window.closeOwnerMobileSidebar = closeOwnerMobileSidebar;
