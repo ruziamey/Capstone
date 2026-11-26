@@ -3384,7 +3384,7 @@ function saveAnomalyAction() {
   AnomalyActionStore.mark(pendingAnomalyAction, note);
   const title = pendingAnomalyAction.title;
   closeAnomalyActionModal();
-  renderOwnerAnomalies();
+  renderOwnerAnalytics();
   showToast('Tindakan tercatat', title, 'success');
 }
 
@@ -3392,7 +3392,7 @@ function reopenAnomaly(idx) {
   const h = renderedHistory[idx];
   if (!h) return;
   AnomalyActionStore.unmark(h.key);
-  renderOwnerAnomalies();
+  renderOwnerAnalytics();
 }
 
 // --- Penyebab kerugian (Pareto) -------------------------------------------------
@@ -3441,53 +3441,300 @@ function renderOwnerPareto(batches) {
   }).join('');
 }
 
-// --- Yield per produk -------------------------------------------------------------
+// --- Prinsip "kesimpulan dulu": baris status keseluruhan --------------------------
 
-function renderOwnerProductYield(batches) {
-  const el = document.getElementById('ownerProductYieldList');
+function getPeriodLoss(batches) {
+  return batches.reduce((acc, b) => {
+    const l = getBatchLoss(b);
+    acc.pcs += l.pcs;
+    acc.rp += l.rp;
+    if (l.pcs > 0) acc.n += 1;
+    return acc;
+  }, { pcs: 0, rp: 0, n: 0 });
+}
+
+function getPeriodShortLabel() {
+  return { today: 'hari ini', '7d': '7 hari terakhir', this_month: 'bulan ini', last_month: 'bulan lalu' }[currentOwnerPeriod] || 'periode ini';
+}
+
+function renderOwnerVerdict(all, batches) {
+  const el = document.getElementById('ownerVerdict');
   if (!el) return;
-  const groups = {};
-  batches.forEach(b => {
-    const k = resolveProductKey(b);
-    groups[k] = groups[k] || { name: b.product || k, list: [] };
-    groups[k].list.push(b);
-  });
-  const rows = Object.values(groups).map(g => ({
-    name: g.name,
-    n: g.list.length,
-    y: weightedYield(g.list),
-    rp: g.list.reduce((s, b) => s + getBatchLoss(b).rp, 0)
-  })).filter(r => r.y !== null).sort((a, b) => a.y - b.y);
+  const open = all.filter(a => !a.handled);
+  const nMerah = open.filter(a => a.level === 'merah').length;
+  const nKuning = open.filter(a => a.level === 'kuning').length;
+  const nHandled = all.length - open.length;
+  const loss = getPeriodLoss(batches);
 
-  if (!rows.length) {
-    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Belum ada batch di periode ini.</div>`;
+  let headline = 'Semua terkendali';
+  let tone = { box: 'bg-emerald-50 border-emerald-200', icon: 'bg-emerald-500', btn: 'bg-emerald-600 hover:bg-emerald-700' };
+  if (nMerah) {
+    headline = `${nMerah} masalah kritis perlu ditindak`;
+    tone = { box: 'bg-red-50 border-red-200', icon: 'bg-red-600', btn: 'bg-red-600 hover:bg-red-700' };
+  } else if (nKuning) {
+    headline = `${nKuning} hal perlu diperhatikan`;
+    tone = { box: 'bg-amber-50 border-amber-200', icon: 'bg-amber-500', btn: 'bg-amber-600 hover:bg-amber-700' };
+  }
+
+  const sub = [];
+  if (nMerah && nKuning) sub.push(`+ ${nKuning} waspada`);
+  if (nHandled) sub.push(`${nHandled} sudah ditindak`);
+  sub.push(loss.rp ? `kehilangan produksi ${getPeriodShortLabel()} ≈ ${formatRp(loss.rp)}` : `tidak ada kehilangan produksi ${getPeriodShortLabel()}`);
+
+  el.className = `rounded-3xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${tone.box}`;
+  el.innerHTML = `
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-11 h-11 rounded-2xl ${tone.icon} text-white flex items-center justify-center text-xl font-black shrink-0">${open.length ? '!' : '✓'}</div>
+      <div class="min-w-0">
+        <div class="font-black text-slate-800 text-base sm:text-lg leading-tight">${headline}</div>
+        <div class="text-xs text-slate-600 mt-0.5">${sub.join(' · ')}</div>
+      </div>
+    </div>
+    ${open.length ? `<button onclick="document.getElementById('ownerAnomalyPanel').scrollIntoView({behavior:'smooth', block:'start'})" class="text-xs font-bold px-4 py-2.5 rounded-xl text-white ${tone.btn} transition shrink-0 self-start sm:self-auto">Lihat &amp; tindak →</button>` : ''}
+  `;
+}
+
+// --- Kartu kontrol: Kerugian, Bahan Baku, Penjualan & Sampel ------------------------
+
+function getMaterialCover() {
+  const locs = locationsData || {};
+  return [...(locs.freezer_dapur?.items || []), ...(locs.gudang_kering?.items || [])]
+    .map(i => {
+      const need = getMaterialNeedPerBatch(i.name);
+      if (!need) return null;
+      const qty = Number(i.qty) || 0;
+      return { name: i.name, qty, unit: i.unit || '', need, batches: qty / need };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.batches - b.batches);
+}
+
+function coverLevel(batches) {
+  if (batches < 1) return 'merah';
+  if (batches < 2) return 'kuning';
+  return 'hijau';
+}
+
+function formatBatchCount(n) {
+  return (Math.floor(n * 10) / 10).toLocaleString('id-ID', { maximumFractionDigits: 1 });
+}
+
+function renderOwnerControlCards(all, batches) {
+  const el = document.getElementById('ownerControlCards');
+  if (!el) return;
+  const open = all.filter(a => !a.handled);
+  const areaLevel = area => worstLevel(open.filter(a => a.area === area).map(a => a.level));
+
+  // Kerugian
+  const loss = getPeriodLoss(batches);
+  const lossLevel = batches.some(b => (Number(b.yield) || 0) < 80) ? 'merah' : loss.rp > 0 ? 'kuning' : 'hijau';
+
+  // Bahan baku
+  const cover = getMaterialCover();
+  const worst = cover[0];
+  const nOk = cover.filter(m => m.batches >= 2).length;
+
+  // Penjualan & sampel
+  const jual = Number(cycleData.keluarPenjualanRandu) || 0;
+  const sampel = Number(cycleData.keluarSampel) || 0;
+
+  const cards = [
+    {
+      label: `Kerugian Produksi`, icon: '💸', level: lossLevel,
+      value: loss.rp ? formatRp(loss.rp) : 'Rp0',
+      sub: loss.pcs ? `${loss.pcs} pcs hilang × HPP · ${loss.n} batch` : `Tidak ada kehilangan ${getPeriodShortLabel()}`
+    },
+    {
+      label: 'Bahan Baku', icon: '🌾', level: areaLevel('Bahan'),
+      value: worst ? `${formatBatchCount(worst.batches)} Batch` : '–',
+      sub: worst ? `Terendah: ${worst.name} · ${nOk} dari ${cover.length} bahan cukup ≥2 batch` : 'Data bahan belum tersedia'
+    },
+    {
+      label: 'Penjualan & Sampel', icon: '🧾', level: areaLevel('Penjualan'),
+      value: `${jual} Pcs`,
+      sub: `Terjual hari ini (Randu) · sampel ${sampel} pcs${jual ? ` (${((sampel / jual) * 100).toFixed(1)}%, batas 5%)` : ''}`
+    }
+  ];
+
+  el.innerHTML = cards.map(c => {
+    const st = RAG_STYLE[c.level];
+    return `
+      <div class="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">${c.label}</span>
+            <span class="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${st.soft} ${st.text}"><span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>${st.label}</span>
+          </div>
+          <div class="text-2xl font-black ${c.level === 'merah' ? 'text-red-600' : 'text-[#0F2C59]'} mt-1">${escHtml(c.value)}</div>
+          <div class="text-xs text-slate-500 mt-1">${escHtml(c.sub)}</div>
+        </div>
+        <div class="w-10 h-10 rounded-2xl ${st.soft} flex items-center justify-center font-bold shrink-0">${c.icon}</div>
+      </div>`;
+  }).join('');
+}
+
+// --- Bahan baku: cukup untuk berapa batch -------------------------------------------
+
+function renderOwnerMaterialCover() {
+  const el = document.getElementById('ownerMaterialCoverList');
+  if (!el) return;
+  const cover = getMaterialCover();
+  if (!cover.length) {
+    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Data bahan baku belum tersedia.</div>`;
     return;
   }
-  const pos = v => Math.max(0, Math.min(100, ((v - 70) / 45) * 100)); // skala 70%–115%
-  el.innerHTML = rows.map(r => {
-    const lvl = r.y >= 90 && r.y <= 105 ? 'hijau' : r.y >= 80 ? 'kuning' : 'merah';
-    const st = RAG_STYLE[lvl];
+  el.innerHTML = cover.map(m => {
+    const st = RAG_STYLE[coverLevel(m.batches)];
+    const width = Math.max(m.batches > 0 ? 3 : 0, Math.min(100, (m.batches / 6) * 100));
     return `
       <div>
         <div class="flex items-baseline justify-between gap-2 text-xs">
-          <span class="font-semibold text-slate-700 truncate">${escHtml(r.name)}</span>
-          <span class="font-black ${st.text} shrink-0">${r.y.toFixed(1)}%</span>
+          <span class="font-semibold text-slate-700 truncate">${escHtml(m.name)}</span>
+          <span class="font-black ${st.text} shrink-0">${formatBatchCount(m.batches)} batch</span>
         </div>
-        <div class="relative h-2 rounded-full bg-slate-100 mt-1">
-          <div class="absolute inset-y-0 left-0 rounded-full ${st.dot}" style="width:${pos(r.y).toFixed(1)}%"></div>
-          <div class="absolute -top-0.5 -bottom-0.5 w-0.5 bg-slate-500" style="left:${pos(90).toFixed(1)}%" title="Target 90%"></div>
+        <div class="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden">
+          <div class="h-full rounded-full ${st.dot}" style="width:${width.toFixed(1)}%"></div>
         </div>
-        <div class="text-[10px] text-slate-400 mt-0.5">${r.n} batch${r.rp ? ` · rugi ${formatRp(r.rp)}` : ''}</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">Sisa ${m.qty.toLocaleString('id-ID')} ${escHtml(m.unit)} · butuh ${m.need.toLocaleString('id-ID')} ${escHtml(m.unit)} per batch</div>
       </div>`;
   }).join('');
+}
+
+// --- Kondisi per produk -------------------------------------------------------------
+
+function matchLocationQty(items, productKey, productName) {
+  const kw = { batagor: 'batagor', pempek_crispy: 'crispy', pempek_adaan: 'adaan', pempek_lenjer: 'lenjer' }[productKey]
+    || String(productName || '').toLowerCase().split(' ').pop();
+  const list = items || [];
+  let found = list.find(i => (i.name || '').toLowerCase().includes(kw));
+  // "Pempek Fresh" di kedai = Pempek Lenjer
+  if (!found && productKey === 'pempek_lenjer') {
+    found = list.find(i => /^pempek fresh/i.test(i.name || ''));
+  }
+  return found ? Number(found.qty) || 0 : null;
+}
+
+function renderOwnerProductTable(batches) {
+  const tbody = document.getElementById('ownerProductTableBody');
+  if (!tbody) return;
+  const locs = locationsData || {};
+  const breakdown = Array.isArray(cycleData.productsBreakdown) ? cycleData.productsBreakdown : [];
+
+  const keys = new Set([...breakdown.map(p => p.key), ...batches.map(resolveProductKey)]);
+  const rows = [...keys].filter(Boolean).map(key => {
+    const pb = breakdown.find(p => p.key === key);
+    const list = batches.filter(b => resolveProductKey(b) === key);
+    const name = pb?.name || list[0]?.product || productsData[key]?.name || key;
+    return {
+      key, name,
+      n: list.length,
+      y: weightedYield(list),
+      rp: list.reduce((s, b) => s + getBatchLoss(b).rp, 0),
+      buku: pb ? Number(pb.sisaAkhir) : null,
+      kedai: matchLocationQty(locs.kedai_outlet?.items, key, name),
+      freezer: matchLocationQty(locs.freezer_produk_jadi?.items, key, name)
+    };
+  });
+
+  // Yang paling bermasalah di atas: stok minus / yield rendah / kerugian terbesar
+  rows.forEach(r => {
+    const levels = [];
+    if (r.buku !== null && r.buku < 0) levels.push('merah');
+    if (r.y !== null) levels.push(r.y < 80 ? 'merah' : r.y < 90 || r.y > 105 ? 'kuning' : 'hijau');
+    if (r.kedai !== null && r.kedai <= 15) levels.push(r.kedai <= 5 ? 'merah' : 'kuning');
+    r.level = worstLevel(levels);
+  });
+  const rank = { merah: 0, kuning: 1, hijau: 2 };
+  rows.sort((a, b) => rank[a.level] - rank[b.level] || b.rp - a.rp);
+
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Belum ada data produk.</td></tr>`;
+    return;
+  }
+
+  const num = (v, warn) => v === null ? '<span class="text-slate-300">–</span>' : `<span class="${warn ? 'text-red-600 font-black' : ''}">${v}</span>`;
+  tbody.innerHTML = rows.map(r => {
+    const st = RAG_STYLE[r.level];
+    const yClass = r.y === null ? 'text-slate-300' : r.y < 80 ? 'text-red-600' : (r.y < 90 || r.y > 105) ? 'text-amber-600' : 'text-emerald-600';
+    return `
+      <tr class="hover:bg-slate-50 transition">
+        <td class="p-3.5 font-bold text-[#0F2C59]">${escHtml(r.name)}</td>
+        <td class="p-3.5 text-center text-slate-600">${r.n}</td>
+        <td class="p-3.5 text-center font-black ${yClass}">${r.y === null ? '–' : r.y.toFixed(1) + '%'}</td>
+        <td class="p-3.5 text-right font-bold ${r.rp ? 'text-red-600' : 'text-slate-300'}">${r.rp ? formatRp(r.rp) : '–'}</td>
+        <td class="p-3.5 text-center">${num(r.buku, r.buku !== null && r.buku < 0)}</td>
+        <td class="p-3.5 text-center">${num(r.kedai, r.kedai !== null && r.kedai <= 5)}</td>
+        <td class="p-3.5 text-center">${num(r.freezer, false)}</td>
+        <td class="p-3.5 text-center"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.soft} ${st.text}"><span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>${st.label}</span></td>
+      </tr>`;
+  }).join('');
+}
+
+// --- Kalimat kesimpulan untuk grafik & Pareto --------------------------------------
+
+function renderOwnerInsights(batches) {
+  // Grafik tren
+  const chartEl = document.getElementById('chartTrendInsight');
+  if (chartEl) {
+    const trend = getChartTrendData(currentOwnerPeriod);
+    let text = '';
+    let cls = 'bg-slate-50 text-slate-600';
+    if (trend.length >= 2) {
+      const ys = trend.map(t => t.yield);
+      const below = trend.filter(t => t.yield < 90).length;
+      const last3 = ys.slice(-3);
+      if (last3.length === 3 && last3[0] > last3[1] && last3[1] > last3[2] && last3[2] < 90) {
+        text = `Yield turun 3 kali berturut-turut: ${last3.map(v => v + '%').join(' → ')}. Cek penyebab di daftar anomali.`;
+        cls = 'bg-amber-50 text-amber-800';
+      } else if (below) {
+        text = `${below} dari ${trend.length} titik di bawah target 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
+        cls = 'bg-amber-50 text-amber-800';
+      } else {
+        text = `Semua titik di atas target 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
+        cls = 'bg-emerald-50 text-emerald-800';
+      }
+    }
+    chartEl.textContent = text;
+    chartEl.className = `${text ? '' : 'hidden '}mt-3 text-xs font-semibold px-3 py-2 rounded-xl ${cls}`;
+  }
+
+  // Pareto
+  const parEl = document.getElementById('ownerParetoInsight');
+  if (parEl) {
+    const groups = {};
+    batches.forEach(b => {
+      const l = getBatchLoss(b);
+      if (l.rp <= 0) return;
+      const r = cleanReason(b.reason) || 'Tanpa alasan';
+      if (/^normal/i.test(r)) return;
+      groups[r] = (groups[r] || 0) + l.rp;
+    });
+    const total = batches.reduce((s, b) => s + getBatchLoss(b).rp, 0);
+    const sorted = Object.entries(groups).sort((a, b) => b[1] - a[1]);
+    if (!sorted.length || !total) {
+      parEl.classList.add('hidden');
+    } else {
+      let cum = 0, n = 0;
+      for (const [, v] of sorted) { cum += v; n += 1; if (cum / total >= 0.7) break; }
+      parEl.textContent = n === 1
+        ? `Prioritas: atasi "${sorted[0][0]}" — menyumbang ${Math.round((sorted[0][1] / total) * 100)}% kerugian.`
+        : `Prioritas: atasi ${n} penyebab teratas — menyumbang ${Math.round((cum / total) * 100)}% kerugian.`;
+      parEl.classList.remove('hidden');
+    }
+  }
 }
 
 // Dipanggil setiap kali KPI owner dirender ulang
 function renderOwnerAnalytics(batches = null) {
   const list = batches || getFilteredBatches(currentOwnerPeriod);
+  const all = detectOwnerAnomalies();
+  renderOwnerVerdict(all, list);
+  renderOwnerControlCards(all, list);
   renderOwnerAnomalies();
   renderOwnerPareto(list);
-  renderOwnerProductYield(list);
+  renderOwnerMaterialCover();
+  renderOwnerProductTable(list);
+  renderOwnerInsights(list);
 }
 
 // --- Pembaruan otomatis (real-time) -------------------------------------------------
