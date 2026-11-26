@@ -9,10 +9,10 @@
       "perBatch": 100,
       "unit": "Pcs",
       "shelfLifeDays": 30,
-      "currentStock": 12,
+      "currentStock": 62,
       "stockStatus": "KRITIS",
       "stockAlert": "Sisa di kedai hampir habis (prioritas utama)",
-      "estHpp": 8340,
+      "estHpp": 8640,
       "sellingPrice": 12000,
       "ingredients": [
         {
@@ -120,7 +120,7 @@
       "perBatch": 100,
       "unit": "Pcs",
       "shelfLifeDays": 45,
-      "currentStock": 65,
+      "currentStock": 115,
       "stockStatus": "AMAN",
       "stockAlert": "Stok masih melimpah di freezer",
       "estHpp": 7450,
@@ -154,7 +154,7 @@
       "items": [
         {
           "name": "Daging Ikan Tenggiri Giling",
-          "qty": 15,
+          "qty": 0,
           "unit": "Kg",
           "status": "Tersisa Siap Olah"
         },
@@ -172,19 +172,19 @@
       "items": [
         {
           "name": "Tepung Tapioka Super",
-          "qty": 24.5,
+          "qty": 4.5,
           "unit": "Kg",
           "status": "Stok Karung Aman"
         },
         {
           "name": "Bumbu & Garam Racik",
-          "qty": 7.25,
+          "qty": 4.85,
           "unit": "Kg",
           "status": "Tersimpan Rapi"
         },
         {
           "name": "Tahu Putih Segar (Supplier Pabrik)",
-          "qty": 200,
+          "qty": 0,
           "unit": "Pcs",
           "status": "Diterima Pagi"
         }
@@ -196,7 +196,7 @@
       "items": [
         {
           "name": "Batagor Super (Vakum)",
-          "qty": 124,
+          "qty": 264,
           "unit": "Pcs",
           "packs": "12 Pak Isi 10"
         },
@@ -214,7 +214,7 @@
         },
         {
           "name": "Pempek Adaan (Vakum)",
-          "qty": 32,
+          "qty": 67,
           "unit": "Pcs",
           "packs": "3 Pak Isi 10"
         }
@@ -226,7 +226,7 @@
       "items": [
         {
           "name": "Batagor Fresh",
-          "qty": 35,
+          "qty": 85,
           "unit": "Pcs"
         },
         {
@@ -241,22 +241,22 @@
         },
         {
           "name": "Pempek Adaan Fresh",
-          "qty": 15,
+          "qty": 65,
           "unit": "Pcs"
         }
       ]
     }
   },
   "cycle": {
-    "date": "13 Nov 2026",
-    "stokAwal": 265,
+    "date": "26 Nov 2026",
+    "stokAwal": 355,
     "masukProduksi": 0,
     "keluarPenjualanRandu": 0,
     "keluarSampel": 0,
-    "sisaAkhirBuku": 265,
+    "sisaAkhirBuku": 355,
     "sisaFisikKedai": 65,
-    "sisaFisikFreezer": 200,
-    "totalFisikHitung": 265,
+    "sisaFisikFreezer": 290,
+    "totalFisikHitung": 355,
     "selisih": 0,
     "statusNeraca": "SEIMBANG_COCOK",
     "productsBreakdown": [
@@ -264,49 +264,81 @@
         "key": "batagor",
         "name": "Batagor Super",
         "icon": "🥢",
-        "stokAwal": 40,
+        "stokAwal": 90,
         "masuk": 0,
         "keluarJual": 0,
         "keluarSampel": 0,
-        "sisaAkhir": 40,
+        "sisaAkhir": 90,
         "status": "Cocok ✓"
       },
       {
         "key": "pempek_lenjer",
         "name": "Pempek Lenjer",
         "icon": "🥟",
-        "stokAwal": 60,
+        "stokAwal": -30,
         "masuk": 0,
         "keluarJual": 0,
         "keluarSampel": 0,
-        "sisaAkhir": 60,
+        "sisaAkhir": -30,
         "status": "Cocok ✓"
       },
       {
         "key": "pempek_crispy",
         "name": "Pempek Crispy",
         "icon": "✨",
-        "stokAwal": 50,
+        "stokAwal": -80,
         "masuk": 0,
         "keluarJual": 0,
         "keluarSampel": 0,
-        "sisaAkhir": 50,
+        "sisaAkhir": -80,
         "status": "Cocok ✓"
       },
       {
         "key": "pempek_adaan",
         "name": "Pempek Adaan",
         "icon": "🧆",
-        "stokAwal": 60,
+        "stokAwal": -60,
         "masuk": 0,
         "keluarJual": 0,
         "keluarSampel": 0,
-        "sisaAkhir": 60,
+        "sisaAkhir": -60,
         "status": "Cocok ✓"
       }
     ]
   },
   "batches": [
+    {
+      "id": "BAT-20261120-12",
+      "batchId": "BAT-20261120-12",
+      "time": "11.36 WIB",
+      "productKey": "batagor",
+      "product": "Batagor Super",
+      "batchNum": 1,
+      "usedBahan": "20Kg Daging, 14Kg Tepung, 200Pcs Tahu, 2.4Kg Bumbu",
+      "target": 200,
+      "actual": 190,
+      "yield": 95,
+      "reason": "Adonan Gagal / Lengket",
+      "status": "HIJAU",
+      "allocatedFreezer": 140,
+      "allocatedKedai": 50
+    },
+    {
+      "id": "BAT-20261114-11",
+      "batchId": "BAT-20261114-11",
+      "time": "17.25 WIB",
+      "productKey": "pempek_adaan",
+      "product": "Pempek Adaan (Bulat)",
+      "batchNum": 1,
+      "usedBahan": "10Kg Daging, 6Kg Tepung, 2Kg Santan",
+      "target": 100,
+      "actual": 85,
+      "yield": 85,
+      "reason": "Kadar Air Ikan Tinggi",
+      "status": "KUNING",
+      "allocatedFreezer": 35,
+      "allocatedKedai": 50
+    },
     {
       "id": "BAT-20261113-10",
       "batchId": "BAT-20261113-10",
@@ -555,8 +587,8 @@
     }
   ],
   "isStoreOpened": true,
-  "openedAt": "09.03 WIB",
+  "openedAt": "17.16 WIB",
   "closedAt": null,
   "closeDayRecord": null,
-  "lastSavedAt": "2026-11-13T02:03:13.819Z"
+  "lastSavedAt": "2026-11-26T10:16:24.521Z"
 }

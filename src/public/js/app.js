@@ -524,16 +524,13 @@ function renderKitchenStockStatus() {
 
   // Render 4 kartu stok dinamis
   container.innerHTML = items.map(p => `
-    <div onclick="selectMenuCard('${p.key}')" class="cursor-pointer p-3 rounded-xl shadow-2xs transition ${p.borderClass}">
-      <div class="flex justify-between items-start">
-        <span class="text-[11px] font-semibold text-slate-600">${p.icon} ${p.name}</span>
-        <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded ${p.badgeClass}">${p.status}</span>
+    <div onclick="selectMenuCard('${p.key}')" class="cursor-pointer p-3.5 rounded-xl shadow-2xs transition ${p.borderClass}">
+      <div class="flex justify-between items-start gap-1">
+        <span class="text-xs sm:text-sm font-bold text-slate-700">${p.name}</span>
+        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded shrink-0 ${p.badgeClass}">${p.status}</span>
       </div>
-      <div class="text-xl font-black mt-1 ${p.numClass}">
-        ${p.stock} <span class="text-xs font-semibold text-slate-500">Pcs</span>
-      </div>
-      <div class="text-[10px] font-medium mt-0.5 ${p.alertClass}">
-        ${p.alertText}
+      <div class="text-2xl font-black mt-1.5 ${p.numClass}">
+        ${p.stock} <span class="text-sm font-semibold text-slate-500">Pcs</span>
       </div>
     </div>
   `).join('');
@@ -541,10 +538,10 @@ function renderKitchenStockStatus() {
   // Update badge waktu pembaharuan
   if (badge) {
     if (latestTime) {
-      badge.textContent = `🕒 Diperbarui: ${latestTime} (Real-time)`;
+      badge.textContent = `Diperbarui: ${latestTime} (Real-time)`;
     } else {
       const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      badge.textContent = `🕒 Diperbarui: Hari Ini ${timeStr} WIB`;
+      badge.textContent = `Diperbarui: Hari Ini ${timeStr} WIB`;
     }
   }
 
@@ -1583,8 +1580,10 @@ async function saveSpecialSample() {
 
 // --- Multi-Location Real-time Cards & Restock / Transfer Handlers ---
 function renderMultiLocationCards() {
-  const container = document.getElementById('multiLocationCardsGrid');
-  if (!container) return;
+  const rawContainer = document.getElementById('rawLocationCardsGrid');
+  const finishedContainer = document.getElementById('finishedLocationCardsGrid');
+  const legacyContainer = document.getElementById('multiLocationCardsGrid');
+  if (!rawContainer && !finishedContainer && !legacyContainer) return;
 
   const locs = locationsData || {
     freezer_dapur: {
@@ -1618,85 +1617,89 @@ function renderMultiLocationCards() {
     }
   };
 
-  const cardsHtml = `
+  const rawHtml = `
     <!-- 1. FREEZER DAPUR (BAHAN BAKU) -->
     <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3 hover:border-blue-300 transition">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-        <h4 class="font-bold text-slate-800 text-xs">🧊 Freezer Dapur (Bahan Baku)</h4>
+        <h4 class="font-bold text-slate-800 text-xs sm:text-sm">🧊 Freezer Dapur (Bahan Baku)</h4>
         <span class="text-[10px] bg-blue-50 text-[#1E4E8C] px-2 py-0.5 rounded font-bold">Bahan Beku</span>
       </div>
       <div class="space-y-2 text-xs">
         ${(locs.freezer_dapur?.items || []).map(i => `
-          <div class="flex justify-between items-center p-2 bg-slate-50 rounded-xl">
+          <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
             <span class="text-slate-600 truncate mr-2">${i.name}</span>
             <span class="font-black text-slate-800 shrink-0 font-mono">${Number(i.qty).toFixed(1)} ${i.unit || 'Kg'}</span>
           </div>
         `).join('')}
       </div>
-      <button onclick="openRestockModalFor('ikan_tenggiri')" class="w-full text-center py-2 text-[11px] font-bold text-blue-700 bg-blue-50/70 hover:bg-blue-100 rounded-xl transition">
-        + Restock Ikan Giling
+      <button onclick="openRestockModalFor('ikan_tenggiri')" class="w-full text-center py-2.5 text-xs font-bold text-blue-700 bg-blue-50/70 hover:bg-blue-100 rounded-xl transition">
+        + Tambah Stok Ikan
       </button>
     </div>
 
     <!-- 2. GUDANG BAHAN KERING -->
     <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3 hover:border-amber-300 transition">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-        <h4 class="font-bold text-slate-800 text-xs">🌾 Gudang Bahan Kering</h4>
+        <h4 class="font-bold text-slate-800 text-xs sm:text-sm">🌾 Gudang Bahan Kering</h4>
         <span class="text-[10px] bg-amber-50 text-amber-800 px-2 py-0.5 rounded font-bold">Suhu Ruang</span>
       </div>
       <div class="space-y-2 text-xs">
         ${(locs.gudang_kering?.items || []).map(i => `
-          <div class="flex justify-between items-center p-2 bg-slate-50 rounded-xl">
+          <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
             <span class="text-slate-600 truncate mr-2">${i.name}</span>
             <span class="font-black text-slate-800 shrink-0 font-mono">${typeof i.qty === 'number' && i.unit !== 'Pcs' ? Number(i.qty).toFixed(1) : i.qty} ${i.unit || 'Kg'}</span>
           </div>
         `).join('')}
       </div>
-      <button onclick="openRestockModalFor('tapioka')" class="w-full text-center py-2 text-[11px] font-bold text-amber-700 bg-amber-50/70 hover:bg-amber-100 rounded-xl transition">
-        + Restock Tepung / Tahu
+      <button onclick="openRestockModalFor('tapioka')" class="w-full text-center py-2.5 text-xs font-bold text-amber-700 bg-amber-50/70 hover:bg-amber-100 rounded-xl transition">
+        + Tambah Tepung / Tahu
       </button>
     </div>
+  `;
 
+  const finishedHtml = `
     <!-- 3. FREEZER PRODUK JADI -->
     <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3 hover:border-emerald-300 transition">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-        <h4 class="font-bold text-slate-800 text-xs">📦 Freezer Produk Jadi</h4>
-        <span class="text-[10px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded font-bold">Cadangan</span>
+        <h4 class="font-bold text-slate-800 text-xs sm:text-sm">📦 Freezer Produk Jadi (Cadangan)</h4>
+        <span class="text-[10px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded font-bold">Stok Beku</span>
       </div>
       <div class="space-y-2 text-xs">
         ${(locs.freezer_produk_jadi?.items || []).map(i => `
-          <div class="flex justify-between items-center p-2 bg-slate-50 rounded-xl">
+          <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
             <span class="text-slate-600 truncate mr-2">${i.name}</span>
             <span class="font-black text-[#0F2C59] shrink-0 font-mono">${i.qty} Pcs</span>
           </div>
         `).join('')}
       </div>
-      <button onclick="openTransferModal()" class="w-full text-center py-2 text-[11px] font-bold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 rounded-xl transition">
-        🔄 Transfer ke Kedai
+      <button onclick="openTransferModal()" class="w-full text-center py-2.5 text-xs font-bold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 rounded-xl transition">
+        🔄 Pindah ke Kedai
       </button>
     </div>
 
-    <!-- 4. STOK TRANSIT KEDAI -->
+    <!-- 4. STOK DI KEDAI -->
     <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3 hover:border-purple-300 transition">
       <div class="flex items-center justify-between border-b border-slate-100 pb-2">
-        <h4 class="font-bold text-slate-800 text-xs">🥢 Stok Transit Kedai</h4>
-        <span class="text-[10px] bg-purple-50 text-purple-800 px-2 py-0.5 rounded font-bold">Siap Saji</span>
+        <h4 class="font-bold text-slate-800 text-xs sm:text-sm">🥢 Stok di Kedai / Outlet</h4>
+        <span class="text-[10px] bg-purple-50 text-purple-800 px-2 py-0.5 rounded font-bold">Siap Jual</span>
       </div>
       <div class="space-y-2 text-xs">
         ${(locs.kedai_outlet?.items || []).map(i => `
-          <div class="flex justify-between items-center p-2 bg-slate-50 rounded-xl">
+          <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
             <span class="text-slate-600 truncate mr-2">${i.name}</span>
             <span class="font-black text-purple-900 shrink-0 font-mono">${i.qty} Pcs</span>
           </div>
         `).join('')}
       </div>
-      <div class="w-full text-center py-2 text-[11px] font-semibold text-slate-400 bg-slate-50 rounded-xl">
-        Terjual via Randu POS
+      <div class="w-full text-center py-2.5 text-xs font-semibold text-slate-400 bg-slate-50 rounded-xl">
+        Otomatis berkurang saat terjual di kasir Randu
       </div>
     </div>
   `;
 
-  container.innerHTML = cardsHtml;
+  if (rawContainer) rawContainer.innerHTML = rawHtml;
+  if (finishedContainer) finishedContainer.innerHTML = finishedHtml;
+  if (legacyContainer) legacyContainer.innerHTML = rawHtml + finishedHtml;
 }
 
 function renderMaterialLogs() {
@@ -2266,11 +2269,73 @@ async function deleteRecipe(key) {
 }
 
 // --- Owner Tabs & Dedicated Sidebar ---
-function setOwnerTab(tab) {
+let currentInventorySubtab = 'raw';
+
+function toggleInventoryDropdown(e) {
+  if (e) e.stopPropagation();
+  const submenu = document.getElementById('inventorySubmenu');
+  const chevron = document.getElementById('inventoryDropdownChevron');
+  if (!submenu) {
+    setOwnerTab('inventory');
+    return;
+  }
+
+  const isHidden = submenu.classList.contains('hidden');
+  if (isHidden) {
+    submenu.classList.remove('hidden');
+    if (chevron) chevron.classList.add('rotate-180');
+  } else {
+    submenu.classList.add('hidden');
+    if (chevron) chevron.classList.remove('rotate-180');
+  }
+}
+
+function setOwnerInventorySubtab(subtab) {
+  currentInventorySubtab = subtab || 'raw';
+  setOwnerTab('inventory', true);
+
+  const submenu = document.getElementById('inventorySubmenu');
+  const chevron = document.getElementById('inventoryDropdownChevron');
+  if (submenu) submenu.classList.remove('hidden');
+  if (chevron) chevron.classList.add('rotate-180');
+
+  ['raw', 'finished', 'history'].forEach(st => {
+    const content = document.getElementById('inventorySubContent_' + st);
+    const btn = document.getElementById('sidebarSubBtn_' + st);
+    if (content) {
+      if (st === currentInventorySubtab) content.classList.remove('hidden');
+      else content.classList.add('hidden');
+    }
+    if (btn) {
+      if (st === currentInventorySubtab) {
+        btn.className = "w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold bg-blue-50 text-[#0F2C59] transition text-left";
+      } else {
+        btn.className = "w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition text-left";
+      }
+    }
+  });
+
+  const subTitles = {
+    raw: "Stok Bahan Baku",
+    finished: "Stok Produk Jadi",
+    history: "Riwayat & Arus Barang"
+  };
+  const pageTitle = document.getElementById('ownerPageHeaderTitle');
+  if (pageTitle && subTitles[currentInventorySubtab]) {
+    pageTitle.innerText = subTitles[currentInventorySubtab];
+  }
+
+  renderMultiLocationCards();
+  renderOwnerInventoryTable();
+  renderMaterialLogs();
+  closeOwnerMobileSidebar();
+}
+
+function setOwnerTab(tab, skipSubtabSync = false) {
   const titles = {
     summary: "Ringkasan Eksekutif & RAG",
     batches: "Log Rincian Batch & Alasan Deviasi",
-    inventory: "Stok Multi-Lokasi",
+    inventory: "Stok & Gudang",
     bom: "Master Resep (BOM) & HPP Costing"
   };
 
@@ -2278,14 +2343,29 @@ function setOwnerTab(tab) {
     document.getElementById('ownerTabContent_' + t)?.classList.add('hidden');
     const sBtn = document.getElementById('sidebarBtn_' + t);
     if (sBtn) {
-      sBtn.className = "sidebar-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition text-left";
+      if (t === 'inventory') {
+        sBtn.className = "sidebar-link w-full flex items-center justify-between rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition";
+      } else {
+        sBtn.className = "sidebar-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition text-left";
+      }
     }
   });
 
   document.getElementById('ownerTabContent_' + tab)?.classList.remove('hidden');
   const activeSidebarBtn = document.getElementById('sidebarBtn_' + tab);
   if (activeSidebarBtn) {
-    activeSidebarBtn.className = "sidebar-link active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition text-left";
+    if (tab === 'inventory') {
+      activeSidebarBtn.className = "sidebar-link active w-full flex items-center justify-between rounded-xl text-xs font-bold transition";
+    } else {
+      activeSidebarBtn.className = "sidebar-link active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition text-left";
+    }
+  }
+
+  if (tab !== 'inventory') {
+    ['raw', 'finished', 'history'].forEach(st => {
+      const btn = document.getElementById('sidebarSubBtn_' + st);
+      if (btn) btn.className = "w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-50 transition text-left";
+    });
   }
 
   const pageTitle = document.getElementById('ownerPageHeaderTitle');
@@ -2301,7 +2381,13 @@ function setOwnerTab(tab) {
   } else if (tab === 'batches') {
     renderOwnerBatchTable();
   } else if (tab === 'inventory') {
+    if (!skipSubtabSync) {
+      setOwnerInventorySubtab(currentInventorySubtab || 'raw');
+      return;
+    }
+    renderMultiLocationCards();
     renderOwnerInventoryTable();
+    renderMaterialLogs();
   } else if (tab === 'bom') {
     renderOwnerBomCards();
   }
@@ -2343,8 +2429,16 @@ function getFilteredBatches(period = currentOwnerPeriod) {
   if (period === '7d') {
     return batchesData.slice(0, 10);
   }
-  // 'today' default
-  const todayList = batchesData.filter(b => (b.id && b.id.includes("20261113")) || (b.date && b.date.includes("13 Nov")));
+  // 'today' default: match today's YYYYMMDD, or fallback to latest batch date prefix in batchesData
+  const now = new Date();
+  const todayPrefix = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+  let todayList = batchesData.filter(b => b.id && b.id.includes(todayPrefix));
+  if (todayList.length === 0 && batchesData.length > 0) {
+    const firstId = batchesData[0].id || "";
+    const match = firstId.match(/BAT-(\d{8})/);
+    const latestPrefix = match ? match[1] : "20261113";
+    todayList = batchesData.filter(b => b.id && b.id.includes(latestPrefix));
+  }
   return todayList;
 }
 
@@ -2806,8 +2900,9 @@ window.setOwnerTab = setOwnerTab;
 window.toggleOwnerMobileSidebar = toggleOwnerMobileSidebar;
 window.closeOwnerMobileSidebar = closeOwnerMobileSidebar;
 window.handleBukaToko = handleBukaToko;
-window.handleSelectMenu = handleSelectMenu;
-window.handleBatchStepper = handleBatchStepper;
+window.filterKitchenCategory = filterKitchenCategory;
+window.handleSelectMenu = selectMenuCard;
+window.handleBatchStepper = modifyManualTarget;
 window.handleStartProduction = handleStartProduction;
 window.handleActualInputChange = handleActualInputChange;
 window.handleFinishCooking = handleFinishCooking;
@@ -2818,10 +2913,12 @@ window.handleLoopNextBatch = handleLoopNextBatch;
 window.checkAllocBalance = checkAllocBalance;
 window.openCloseDayModal = openCloseDayModal;
 window.closeCloseDayModal = closeCloseDayModal;
+window.calculateCloseDifference = calculateCloseDifference;
 window.submitCloseDay = submitCloseDay;
 window.openSpecialModal = openSpecialModal;
 window.closeSpecialModal = closeSpecialModal;
-window.submitSpecialSample = submitSpecialSample;
+window.saveSpecialSample = saveSpecialSample;
+window.submitSpecialSample = saveSpecialSample;
 window.openImportRanduModal = openImportRanduModal;
 window.closeImportRanduModal = closeImportRanduModal;
 window.triggerRanduFileInput = triggerRanduFileInput;
@@ -2833,7 +2930,7 @@ window.processImportRandu = processImportRandu;
 window.processRanduImport = processImportRandu;
 window.exportCSVData = exportCSVData;
 window.toggleReasonPill = toggleReasonPill;
-window.filterOwnerBatches = filterOwnerBatches;
+window.filterOwnerBatches = setOwnerPeriodFilter;
 window.setScreenSimulation = setScreenSimulation;
 window.jumpToMockupView = jumpToMockupView;
 window.showToast = showToast;
@@ -2871,4 +2968,6 @@ window.closeTransferModal = closeTransferModal;
 window.saveTransferStock = saveTransferStock;
 window.renderMultiLocationCards = renderMultiLocationCards;
 window.renderMaterialLogs = renderMaterialLogs;
+window.toggleInventoryDropdown = toggleInventoryDropdown;
+window.setOwnerInventorySubtab = setOwnerInventorySubtab;
 

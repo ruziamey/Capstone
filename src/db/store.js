@@ -269,6 +269,70 @@ class JeolStore {
     return this.products[key] || null;
   }
 
+  saveProduct(data) {
+    if (!data || !data.name) {
+      throw new Error("Nama produk wajib diisi.");
+    }
+    const key = (data.key || data.name.toLowerCase().replace(/[^a-z0-9]/g, "_")).trim();
+    const existing = this.products[key] || {};
+    const perBatch = Number(data.perBatch) || existing.perBatch || 100;
+    const sellingPrice = Number(data.sellingPrice ?? existing.sellingPrice) || 0;
+    const ingredients = Array.isArray(data.ingredients) ? data.ingredients : (existing.ingredients || []);
+    const totalCost = ingredients.reduce((sum, ing) => sum + ((Number(ing.qty) || 0) * (Number(ing.costPerUnit) || 0)), 0);
+    const estHpp = perBatch > 0 ? Math.round(totalCost / perBatch) : (Number(data.estHpp) || 0);
+
+    const saved = {
+      id: data.id || existing.id || `PROD-${String(Object.keys(this.products).length + 1).padStart(2, "0")}`,
+      key,
+      category: data.category || existing.category || "pempek",
+      name: data.name,
+      description: data.description || existing.description || "Menu olahan Jeol Food",
+      perBatch,
+      unit: data.unit || existing.unit || "Pcs",
+      shelfLifeDays: Number(data.shelfLifeDays) || existing.shelfLifeDays || 30,
+      currentStock: Number(data.currentStock ?? existing.currentStock) || 25,
+      stockStatus: existing.stockStatus || "AMAN",
+      stockAlert: existing.stockAlert || "Stok siap produksi",
+      estHpp,
+      sellingPrice,
+      ingredients
+    };
+
+    this.products[key] = saved;
+
+    // Ensure productsBreakdown in cycle also includes this product
+    if (this.cycle && Array.isArray(this.cycle.productsBreakdown)) {
+      const idx = this.cycle.productsBreakdown.findIndex(p => p.key === key);
+      if (idx === -1) {
+        this.cycle.productsBreakdown.push({
+          key,
+          name: saved.name,
+          stokAwal: saved.currentStock,
+          masuk: 0,
+          keluarJual: 0,
+          keluarSampel: 0,
+          sisaAkhir: saved.currentStock,
+          status: "Cocok ✓"
+        });
+      } else {
+        this.cycle.productsBreakdown[idx].name = saved.name;
+      }
+    }
+
+    this.persistToDisk();
+    return saved;
+  }
+
+  deleteProduct(key) {
+    if (!this.products[key]) return false;
+    delete this.products[key];
+    if (this.cycle && Array.isArray(this.cycle.productsBreakdown)) {
+      this.cycle.productsBreakdown = this.cycle.productsBreakdown.filter(p => p.key !== key);
+    }
+    this.persistToDisk();
+    return true;
+  }
+
   // --- Production Workflow ---
   startBatch({ productKey, batchNum, batchSize, operator, targetOutput, ingredients }) {
     const prod = this.getProduct(productKey);
@@ -369,10 +433,21 @@ class JeolStore {
 
     // Update cycle numbers
     this.cycle.masukProduksi += actual;
-    this.cycle.sisaAkhirBuku += actual;
+    this.cycle.sisaAkhirBuku = this.cycle.stokAwal + this.cycle.masukProduksi - this.cycle.keluarPenjualanRandu - this.cycle.keluarSampel;
     this.cycle.sisaFisikKedai += k;
     this.cycle.sisaFisikFreezer += f;
     this.cycle.totalFisikHitung = this.cycle.sisaFisikKedai + this.cycle.sisaFisikFreezer;
+    this.cycle.selisih = this.cycle.totalFisikHitung - this.cycle.sisaAkhirBuku;
+    this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
+
+    // Update per-product breakdown in cycle
+    if (Array.isArray(this.cycle.productsBreakdown)) {
+      const pRow = this.cycle.productsBreakdown.find(p => p.key === this.activeBatch.productKey);
+      if (pRow) {
+        pRow.masuk = (Number(pRow.masuk) || 0) + actual;
+        pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + pRow.masuk - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
+      }
+    }
 
     // Update product stock
     if (this.products[this.activeBatch.productKey]) {
@@ -576,9 +651,29 @@ class JeolStore {
     const quantity = Number(qty) || 0;
     const samplePurpose = purpose || reason || "Tester / Sampel B2B";
     this.cycle.keluarSampel += quantity;
-    this.cycle.sisaAkhirBuku -= quantity;
+    this.cycle.sisaAkhirBuku = this.cycle.stokAwal + this.cycle.masukProduksi - this.cycle.keluarPenjualanRandu - this.cycle.keluarSampel;
     this.cycle.sisaFisikFreezer = Math.max(0, this.cycle.sisaFisikFreezer - quantity);
     this.cycle.totalFisikHitung = this.cycle.sisaFisikKedai + this.cycle.sisaFisikFreezer;
+    this.cycle.selisih = this.cycle.totalFisikHitung - this.cycle.sisaAkhirBuku;
+    this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
+
+    if (Array.isArray(this.cycle.productsBreakdown) && productKey) {
+      const pRow = this.cycle.productsBreakdown.find(p => p.key === productKey);
+      if (pRow) {
+        pRow.keluarSampel = (Number(pRow.keluarSampel) || 0) + quantity;
+        pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + (Number(pRow.masuk) || 0) - (Number(pRow.keluarJual) || 0) - pRow.keluarSampel;
+      }
+    }
+
+    if (this.locations?.freezer_produk_jadi?.items && productKey) {
+      const fItem = this.locations.freezer_produk_jadi.items.find(i =>
+        (productKey === "batagor" && i.name.toLowerCase().includes("batagor")) ||
+        (productKey === "pempek_lenjer" && i.name.toLowerCase().includes("lenjer")) ||
+        (productKey === "pempek_crispy" && i.name.toLowerCase().includes("crispy")) ||
+        (productKey === "pempek_adaan" && i.name.toLowerCase().includes("adaan"))
+      );
+      if (fItem) fItem.qty = Math.max(0, fItem.qty - quantity);
+    }
 
     this.persistToDisk();
 
@@ -604,6 +699,21 @@ class JeolStore {
 
     this.cycle.keluarPenjualanRandu = totalQty;
     this.cycle.sisaAkhirBuku = this.cycle.stokAwal + this.cycle.masukProduksi - this.cycle.keluarPenjualanRandu - this.cycle.keluarSampel;
+    this.cycle.selisih = this.cycle.totalFisikHitung - this.cycle.sisaAkhirBuku;
+    this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
+
+    if (Array.isArray(this.cycle.productsBreakdown)) {
+      this.cycle.productsBreakdown.forEach(pRow => {
+        const matched = items.find(i =>
+          i.key === pRow.key ||
+          (i.name && pRow.name && i.name.toLowerCase().includes(pRow.name.toLowerCase().split(" ")[1] || pRow.name.toLowerCase()))
+        );
+        if (matched) {
+          pRow.keluarJual = Number(matched.qty ?? matched.qtySold) || 0;
+        }
+        pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + (Number(pRow.masuk) || 0) - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
+      });
+    }
 
     this.persistToDisk();
 
@@ -628,8 +738,16 @@ class JeolStore {
     if (period === '7d') {
       return this.batches.slice(0, 10);
     }
-    // 'today' default
-    const todayBatches = this.batches.filter(b => (b.id && b.id.includes("20261113")) || (b.date && b.date.includes("13 Nov")));
+    // 'today' default: match today's YYYYMMDD, or fallback to latest batch date prefix in batches
+    const now = new Date();
+    const todayPrefix = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+    let todayBatches = this.batches.filter(b => b.id && b.id.includes(todayPrefix));
+    if (todayBatches.length === 0 && this.batches.length > 0) {
+      const firstId = this.batches[0].id || "";
+      const match = firstId.match(/BAT-(\d{8})/);
+      const latestPrefix = match ? match[1] : "20261113";
+      todayBatches = this.batches.filter(b => b.id && b.id.includes(latestPrefix));
+    }
     return todayBatches;
   }
 
