@@ -715,7 +715,8 @@
           </div>
 
           <div class="flex items-center gap-2 sm:gap-3">
-            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
+            <span id="ownerLastUpdated" class="hidden sm:inline text-[11px] text-slate-400" title="Data diperbarui otomatis tiap 15 detik"></span>
+            <span id="ownerHeaderShiftPill" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <span>Shift Aktif</span>
             </span>
@@ -734,6 +735,11 @@
         <!-- LIVE OPERATIONAL STORE STATUS & RECONCILIATION BANNER -->
         <div id="ownerStoreStatusBanner" class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm transition-all">
           <!-- Rendered dynamically by renderOwnerStoreStatus() -->
+        </div>
+
+        <!-- KESIMPULAN HARI INI: apakah ada masalah? -->
+        <div id="ownerVerdict" class="rounded-3xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border-slate-200">
+          <!-- Rendered by renderOwnerVerdict() -->
         </div>
 
         <!-- 4 KPI CARDS -->
@@ -773,6 +779,31 @@
             </div>
             <div class="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">⚠️</div>
           </div>
+        </div>
+
+        <!-- KARTU KONTROL TAMBAHAN: KERUGIAN, BAHAN BAKU, PENJUALAN -->
+        <div id="ownerControlCards" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <!-- Rendered by renderOwnerControlCards() -->
+        </div>
+
+        <!-- DETEKSI ANOMALI & TINDAK LANJUT -->
+        <div id="ownerAnomalyPanel" class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="font-bold text-slate-800 text-base">Deteksi Anomali</h3>
+                <span id="anomalyCountBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">–</span>
+              </div>
+              <p class="text-xs text-slate-400">Masalah produksi, stok, dan bahan baku yang terdeteksi otomatis. Tandai "Tindak" setelah ditangani.</p>
+            </div>
+            <div id="anomalyFilterBtns" class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold self-start sm:self-auto">
+              <button onclick="setAnomalyFilter('all')" data-f="all" class="px-2.5 py-1 rounded-lg">Semua</button>
+              <button onclick="setAnomalyFilter('merah')" data-f="merah" class="px-2.5 py-1 rounded-lg">Kritis</button>
+              <button onclick="setAnomalyFilter('kuning')" data-f="kuning" class="px-2.5 py-1 rounded-lg">Waspada</button>
+              <button onclick="setAnomalyFilter('riwayat')" data-f="riwayat" class="px-2.5 py-1 rounded-lg">Riwayat</button>
+            </div>
+          </div>
+          <div id="anomalyList" class="space-y-2 max-h-[420px] overflow-y-auto custom-scroll pr-1"></div>
         </div>
 
         <!-- KARTU NERACA SIKLUS PERSATUAN ARUS BARANG LENGKAP (SESUAI ARAHAN DOSEN PEMBIMBING) -->
@@ -865,12 +896,63 @@
           <div class="w-full h-64 sm:h-72 relative">
             <canvas id="trendChartCanvas" class="w-full h-full"></canvas>
           </div>
+          <div id="chartTrendInsight" class="hidden mt-3 text-xs font-semibold px-3 py-2 rounded-xl"></div>
 
           <div class="flex flex-wrap items-center justify-center gap-5 mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600">
             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span> Optimal (&ge;90% - Hijau)</span>
             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500"></span> Deviasi (80-89% - Kuning)</span>
             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-500"></span> Anomali (&lt;80% - Merah)</span>
             <span class="flex items-center gap-1.5"><span class="w-4 h-0.5 border-t-2 border-dashed border-slate-400"></span> Batas Toleransi 90%</span>
+          </div>
+        </div>
+
+        <!-- ANALISIS KERUGIAN PRODUKSI -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-sm">
+            <div class="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <h3 class="font-bold text-slate-800 text-base">Penyebab Kerugian Terbesar</h3>
+                <p class="text-xs text-slate-400">Kehilangan produksi (pcs × HPP) dikelompokkan per penyebab.</p>
+              </div>
+              <span id="ownerParetoTotal" class="hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 shrink-0"></span>
+            </div>
+            <div id="ownerParetoList" class="space-y-3"></div>
+            <div id="ownerParetoInsight" class="hidden mt-4 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"></div>
+          </div>
+          <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-sm">
+            <div class="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <h3 class="font-bold text-slate-800 text-base">Bahan Baku</h3>
+                <p class="text-xs text-slate-400">Sisa bahan dihitung dalam jumlah batch yang masih bisa dimasak.</p>
+              </div>
+              <button onclick="openRestockModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition shrink-0">+ Bahan Masuk</button>
+            </div>
+            <div id="ownerMaterialCoverList" class="space-y-3"></div>
+          </div>
+        </div>
+
+        <!-- PER PRODUK: yield, kerugian & posisi stok -->
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="p-5 sm:p-6 pb-3">
+            <h3 class="font-bold text-slate-800 text-base">Kondisi per Produk</h3>
+            <p class="text-xs text-slate-400">Yield dan kerugian sesuai periode terpilih; stok adalah posisi saat ini.</p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs sm:text-sm min-w-[640px]">
+              <thead class="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th class="p-3.5">Produk</th>
+                  <th class="p-3.5 text-center">Batch</th>
+                  <th class="p-3.5 text-center">Yield</th>
+                  <th class="p-3.5 text-right">Kerugian</th>
+                  <th class="p-3.5 text-center">Sisa Buku</th>
+                  <th class="p-3.5 text-center">Kedai</th>
+                  <th class="p-3.5 text-center">Freezer</th>
+                  <th class="p-3.5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody id="ownerProductTableBody" class="divide-y divide-slate-100"></tbody>
+            </table>
           </div>
         </div>
 
@@ -1111,6 +1193,30 @@
   <!-- ========================================================================= -->
   <!-- MODALS -->
   <!-- ========================================================================= -->
+
+  <!-- MODAL: CATAT TINDAKAN ANOMALI (OWNER) -->
+  <div id="modalAnomalyAction" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <span id="anomalyActionLevel" class="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-50 text-amber-700">Anomali</span>
+          <h3 id="anomalyActionTitle" class="font-black text-slate-800 text-base mt-1.5">–</h3>
+          <p id="anomalyActionDetail" class="text-xs text-slate-500">–</p>
+        </div>
+        <button onclick="closeAnomalyActionModal()" class="text-slate-400 hover:text-slate-600 p-1" aria-label="Tutup">✕</button>
+      </div>
+      <div>
+        <label for="anomalyActionNote" class="text-xs font-bold text-slate-700">Apa yang sudah dilakukan?</label>
+        <div id="anomalyActionPresets" class="flex flex-wrap gap-1.5 mt-2"></div>
+        <textarea id="anomalyActionNote" rows="3" maxlength="200" placeholder="Contoh: sudah komplain ke supplier tahu, ganti pemasok mulai besok"
+          class="w-full mt-2 p-3 text-sm border border-slate-300 rounded-2xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="closeAnomalyActionModal()" class="flex-1 py-2.5 rounded-2xl text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">Batal</button>
+        <button onclick="saveAnomalyAction()" class="flex-1 py-2.5 rounded-2xl text-sm font-bold bg-emerald-600 text-white hover:bg-emerald-700">✓ Simpan Tindakan</button>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL: CATAT BAHAN MASUK (RESTOCK SUPPLIER) -->
   <div id="modalRestock" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 hidden">
