@@ -10,6 +10,13 @@
     "directory": "./src/public",
     "binding": "ASSETS"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "jeol-stock-db",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
   "observability": {
     "enabled": true
   }

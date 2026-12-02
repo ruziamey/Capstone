@@ -1,52 +1,50 @@
-// routes/production.js
+// routes/production.js - Shift status, production workflow & reject tracking with RBAC
 import { Hono } from "hono";
 import { store } from "../db/store.js";
+import { requireAuth } from "../middleware/auth.js";
 
 export const productionRouter = new Hono();
 
-// Get current shift status
-productionRouter.get("/status", (c) => {
+productionRouter.use("*", requireAuth(["karyawan", "owner"]));
+
+// Get current shift status (includes activeBatch for auto-resume across refresh)
+productionRouter.get("/status", async (c) => {
+  await store.load(c.env);
+  const st = store.getStatus();
   return c.json({
     success: true,
-    isStoreOpened: store.isStoreOpened,
-    openedAt: store.openedAt,
-    closedAt: store.closedAt,
-    activeBatch: store.activeBatch,
-    closeDayRecord: store.closeDayRecord
+    ...st
   });
 });
 
-// Open store / start shift (Open Day Lock)
+// Open store / start shift
 productionRouter.post("/open-store", async (c) => {
   try {
-    let name = "Karyawan";
-    try {
-      const body = await c.req.json();
-      if (body.operatorName) name = body.operatorName;
-    } catch {}
-    const result = store.openStore(name);
+    const user = c.get("user");
+    const result = await store.openStore(user, c.env);
     return c.json(result);
   } catch (err) {
-    return c.json({ success: false, message: err.message }, 500);
+    return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Start a batch (Select menu + batch size 1-5, BOM calculation)
+// Start a batch (records authenticated operator)
 productionRouter.post("/batch/start", async (c) => {
   try {
     const body = await c.req.json();
-    const batch = store.startBatch(body);
+    const user = c.get("user");
+    const batch = await store.startBatch(body, user, c.env);
     return c.json({ success: true, batch });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Finish cooking & input actual QC output (Calculates Yield RAG and Reason)
+// Finish cooking & record actual good output + reject quantity & reason
 productionRouter.post("/batch/finish", async (c) => {
   try {
     const body = await c.req.json();
-    const batch = store.finishCooking(body);
+    const batch = await store.finishCooking(body, c.env);
     return c.json({ success: true, batch });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
@@ -57,29 +55,31 @@ productionRouter.post("/batch/finish", async (c) => {
 productionRouter.post("/batch/allocate", async (c) => {
   try {
     const body = await c.req.json();
-    const batch = store.allocateStock(body);
+    const batch = await store.allocateStock(body, c.env);
     return c.json({ success: true, batch });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Close store & reconcile day with physical opname count
+// Close store & reconcile day with physical count (blocked if batch is mid-cook)
 productionRouter.post("/close-store", async (c) => {
   try {
     let data = {};
     try {
       data = await c.req.json();
     } catch {}
-    const result = store.closeStore(data);
+    const user = c.get("user");
+    const result = await store.closeStore(data, user, c.env);
     return c.json(result);
   } catch (err) {
-    return c.json({ success: false, message: err.message }, 500);
+    return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// List batches (with optional period query: today, 7d, this_month, last_month)
-productionRouter.get("/batches", (c) => {
+// List batches (period query: today, 7d, this_month, last_month)
+productionRouter.get("/batches", async (c) => {
+  await store.load(c.env);
   const period = c.req.query("period");
   const list = period ? store.getBatchesByPeriod(period) : store.batches;
   return c.json({

@@ -1,19 +1,21 @@
-// routes/master.js
+// routes/master.js - Master products & recipe (BOM/HPP) CRUD with RBAC
 import { Hono } from "hono";
 import { store } from "../db/store.js";
+import { requireAuth } from "../middleware/auth.js";
 
 export const masterRouter = new Hono();
 
-// Get all products with current stock status and BOM
-masterRouter.get("/products", (c) => {
+// Read access for Karyawan & Owner
+masterRouter.get("/products", requireAuth(["karyawan", "owner"]), async (c) => {
+  await store.load(c.env);
   return c.json({
     success: true,
     data: store.getProducts()
   });
 });
 
-// Get single product details
-masterRouter.get("/products/:key", (c) => {
+masterRouter.get("/products/:key", requireAuth(["karyawan", "owner"]), async (c) => {
+  await store.load(c.env);
   const key = c.req.param("key");
   const product = store.getProduct(key);
   if (!product) {
@@ -22,35 +24,37 @@ masterRouter.get("/products/:key", (c) => {
   return c.json({ success: true, data: product });
 });
 
-// Create new product / recipe
-masterRouter.post("/products", async (c) => {
+// Write access restricted to Owner / Finance
+masterRouter.post("/products", requireAuth(["owner"]), async (c) => {
   try {
     const body = await c.req.json();
-    const product = store.saveProduct(body);
+    const product = await store.saveProduct(body, c.env);
     return c.json({ success: true, data: product });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Update product / recipe
-masterRouter.put("/products/:key", async (c) => {
+masterRouter.put("/products/:key", requireAuth(["owner"]), async (c) => {
   try {
     const key = c.req.param("key");
     const body = await c.req.json();
-    const product = store.saveProduct({ ...body, key });
+    const product = await store.saveProduct({ ...body, key }, c.env);
     return c.json({ success: true, data: product });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Delete product
-masterRouter.delete("/products/:key", (c) => {
-  const key = c.req.param("key");
-  const success = store.deleteProduct(key);
-  if (!success) {
-    return c.json({ success: false, message: "Produk tidak ditemukan." }, 404);
+masterRouter.delete("/products/:key", requireAuth(["owner"]), async (c) => {
+  try {
+    const key = c.req.param("key");
+    const success = await store.deleteProduct(key, c.env);
+    if (!success) {
+      return c.json({ success: false, message: "Produk tidak ditemukan." }, 404);
+    }
+    return c.json({ success: true, message: "Resep berhasil dihapus." });
+  } catch (err) {
+    return c.json({ success: false, message: err.message }, 400);
   }
-  return c.json({ success: true, message: "Produk berhasil dihapus." });
 });

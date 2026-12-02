@@ -1,38 +1,109 @@
 // src/public/js/app.js - Frontend application controller connected to REST API
 
 // Global State
+let currentUser = null; // { id, name, role, mustRotatePin }
 let currentRole = null; // 'karyawan' | 'owner' | null
 let selectedMenuKey = 'batagor';
-let currentBatchNum = 2;
-let currentTargetPcs = 200;
-let selectedReasons = ['Tahu Pecah dari Pabrik'];
+let selectedKitchenCategory = 'all';
+let currentBatchNum = 1;
+let currentTargetPcs = 100;
+let selectedReasons = [];
 let activeBatchData = null;
 let productsData = {};
 let cycleData = {};
 let batchesData = [];
+let usersData = [];
+let devicesData = [];
+let currentDeviceAuthorized = false;
+let anomalyActionsCache = {};
+let chartTrendHistory = [];
+const buttonBusyLocks = new Set();
 
-// Dynamically generate 7-day chart trend ending with today's real-time date
-function generateRecentChartTrend() {
-  const now = new Date();
-  const defaultYields = [94.2, 88.5, 96.0, 91.0, 86.4, 95.1, 91.4];
-  return defaultYields.map((val, idx) => {
-    const d = new Date(now);
-    d.setDate(now.getDate() - (6 - idx));
-    const dateStr = idx === 6
-      ? `${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })} (Hari Ini)`
-      : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-    return { date: dateStr, yield: val };
+function escHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showConfirmModal(title, message, confirmLabel = 'Ya, Lanjutkan') {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('modalConfirm');
+    const titleEl = document.getElementById('confirmModalTitle');
+    const msgEl = document.getElementById('confirmModalMessage');
+    const okBtn = document.getElementById('confirmModalOkBtn');
+    const cancelBtn = document.getElementById('confirmModalCancelBtn');
+
+    if (!modal || !okBtn || !cancelBtn) {
+      resolve(false);
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = title || 'Konfirmasi';
+    if (msgEl) msgEl.textContent = message || 'Apakah Anda yakin ingin melanjutkan?';
+    okBtn.textContent = confirmLabel;
+
+    const cleanup = (result) => {
+      modal.classList.add('hidden');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      resolve(result);
+    };
+
+    okBtn.onclick = () => cleanup(true);
+    cancelBtn.onclick = () => cleanup(false);
+    modal.classList.remove('hidden');
   });
 }
-let chartTrendHistory = generateRecentChartTrend();
 
-// Date helpers for dynamic real-time display
+async function withButtonLock(btnId, asyncFn) {
+  if (buttonBusyLocks.has(btnId)) return null;
+  buttonBusyLocks.add(btnId);
+  const btn = document.getElementById(btnId);
+  const prevHtml = btn ? btn.innerHTML : null;
+  if (btn) {
+    btn.disabled = true;
+    btn.classList.add('opacity-60', 'cursor-not-allowed');
+  }
+  try {
+    return await asyncFn();
+  } finally {
+    buttonBusyLocks.delete(btnId);
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove('opacity-60', 'cursor-not-allowed');
+      if (prevHtml !== null && btn.innerHTML === prevHtml) {
+        // leave text untouched unless caller updated it
+      }
+    }
+  }
+}
+
+async function apiFetch(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...options
+  });
+  if (res.status === 401 && currentUser) {
+    logout(false);
+    showToast('Sesi Berakhir', 'Silakan masuk kembali menggunakan PIN Anda.', 'warning');
+  }
+  return res;
+}
+
+// Date helpers for dynamic real-time display (WIB / Asia/Jakarta)
 function getLiveDateFull() {
-  return new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function getLiveDateShort() {
-  return new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function getLiveTimeWib() {
+  return new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }) + ' WIB';
 }
 
 function updateLiveDates() {
@@ -50,21 +121,22 @@ function updateLiveDates() {
 
   const kStockBadge = document.getElementById('kitchenStockUpdatedBadge');
   if (kStockBadge) {
-    const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    kStockBadge.textContent = `🕒 Diperbarui: Hari Ini ${timeStr} WIB`;
+    kStockBadge.textContent = `Diperbarui: Hari Ini ${getLiveTimeWib()}`;
   }
 
   const randuFile = document.getElementById('randuFileNameText');
-  if (randuFile) {
-    const dateCompact = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }).replace(/\s+/g, '');
+  if (randuFile && !randuSelectedFile) {
+    const dateCompact = new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' }).replace(/\s+/g, '');
     randuFile.textContent = `Randu_Sales_${dateCompact}.csv`;
   }
 }
 
-// Fallback recipes database
+// Default recipe definitions for clean initial state
 const LOCAL_MENU_DB = {
   batagor: {
     name: "Batagor Super",
+    category: "batagor",
+    icon: "🥢",
     perBatch: 100,
     ingredients: [
       { name: "Daging Ikan Tenggiri Giling", qty: 10.0, unit: "Kg" },
@@ -75,6 +147,8 @@ const LOCAL_MENU_DB = {
   },
   pempek_lenjer: {
     name: "Pempek Lenjer",
+    category: "pempek",
+    icon: "🥟",
     perBatch: 100,
     ingredients: [
       { name: "Daging Ikan Tenggiri Giling", qty: 10.0, unit: "Kg" },
@@ -84,6 +158,8 @@ const LOCAL_MENU_DB = {
   },
   pempek_crispy: {
     name: "Pempek Crispy",
+    category: "pempek",
+    icon: "✨",
     perBatch: 80,
     ingredients: [
       { name: "Daging Ikan Kulit/Campur", qty: 8.0, unit: "Kg" },
@@ -93,6 +169,8 @@ const LOCAL_MENU_DB = {
   },
   pempek_adaan: {
     name: "Pempek Adaan",
+    category: "pempek",
+    icon: "🧆",
     perBatch: 100,
     ingredients: [
       { name: "Daging Ikan Tenggiri Giling", qty: 10.0, unit: "Kg" },
@@ -105,54 +183,59 @@ const LOCAL_MENU_DB = {
 let locationsData = null;
 let materialLogsData = [];
 
-// Initial Load
+// Initial Load — enforce session check (zero URL bypasses)
 window.addEventListener('DOMContentLoaded', async () => {
   updateLiveDates();
   initRecipesData();
-  await fetchMasterData();
-  await fetchInventorySummary();
-  await fetchMaterialLogs();
-  await fetchBatches();
-  await fetchStoreStatus();
-  renderKitchenStoreState();
-  renderKitchenStockStatus();
-  renderOwnerStoreStatus();
-  renderMultiLocationCards();
-  updateMenuSummary();
-  renderIngredientsList();
-  renderOwnerBatchTable();
-  renderOwnerBomCards();
-  setTimeout(() => drawChart(7), 150);
 
-  // Check URL query parameters
-  const params = new URLSearchParams(window.location.search);
-  const screen = params.get('screen');
+  // Strip unsafe ?screen= query params if pasted into URL bar
+  if (window.location.search && window.location.search.includes('screen=')) {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('screen');
+      window.history.replaceState({}, '', url.pathname + url.search);
+    } catch {}
+  }
 
-  if (screen === 'kitchen') loginAs('karyawan');
-  else if (screen === 'owner') loginAs('owner');
-  else if (screen) jumpToMockupView(screen);
+  try {
+    const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+    if (res.ok) {
+      const json = await res.json();
+      currentDeviceAuthorized = Boolean(json.deviceAuthorized);
+      if (json.authenticated && json.user) {
+        await loginAs(json.user);
+        return;
+      }
+      showLoginScreenStep(json.deviceAuthorized ? 'role' : 'password');
+      return;
+    }
+  } catch (err) {
+    console.warn("Session check unavailable:", err.message);
+  }
+  showLoginScreenStep('password');
 });
-
-function setScreenSimulation() {}
 
 // --- API Helpers ---
 async function fetchMasterData() {
   try {
-    const res = await fetch('/api/master/products');
+    const res = await apiFetch('/api/master/products');
     if (res.ok) {
       const json = await res.json();
-      if (json.data) {
+      if (Array.isArray(json.data)) {
+        productsData = {};
         json.data.forEach(p => { productsData[p.key] = p; });
+        initRecipesData(json.data);
+        refreshProductSelectOptions();
       }
     }
   } catch (err) {
-    console.warn("Using local master fallback:", err.message);
+    console.warn("Failed fetching master data:", err.message);
   }
 }
 
 async function fetchInventorySummary() {
   try {
-    const res = await fetch('/api/inventory/summary');
+    const res = await apiFetch('/api/inventory/summary');
     if (res.ok) {
       const json = await res.json();
       if (json.cycle) {
@@ -165,111 +248,82 @@ async function fetchInventorySummary() {
       }
     }
   } catch (err) {
-    console.warn("Using local inventory fallback:", err.message);
+    console.warn("Failed fetching inventory summary:", err.message);
   }
 }
 
 async function fetchMaterialLogs() {
   try {
-    const res = await fetch('/api/inventory/material-logs');
+    const res = await apiFetch('/api/inventory/material-logs');
     if (res.ok) {
       const json = await res.json();
-      if (json.logs) {
+      if (Array.isArray(json.logs)) {
         materialLogsData = json.logs;
         renderMaterialLogs();
       }
     }
   } catch (err) {
-    console.warn("Using local material logs fallback:", err.message);
+    console.warn("Failed fetching material logs:", err.message);
   }
 }
 
 async function fetchBatches() {
   try {
-    const res = await fetch('/api/production/batches');
+    const res = await apiFetch('/api/production/batches');
     if (res.ok) {
       const json = await res.json();
-      if (json.batches) {
+      if (Array.isArray(json.batches)) {
         batchesData = json.batches;
         renderOwnerBatchTable();
       }
     }
   } catch (err) {
-    console.warn("Using local batches fallback:", err.message);
+    console.warn("Failed fetching batches:", err.message);
   }
 }
 
 let storeStatusData = {
   isStoreOpened: false,
   openedAt: null,
+  openedBy: null,
   closedAt: null,
+  activeBatch: null,
   closeDayRecord: null
 };
 
 async function fetchStoreStatus() {
   try {
-    const res = await fetch('/api/production/status');
+    const res = await apiFetch('/api/production/status');
     if (res.ok) {
       const json = await res.json();
       if (json) {
         storeStatusData.isStoreOpened = Boolean(json.isStoreOpened);
         storeStatusData.openedAt = json.openedAt || null;
+        storeStatusData.openedBy = json.openedBy || null;
         storeStatusData.closedAt = json.closedAt || null;
+        storeStatusData.activeBatch = json.activeBatch || null;
         storeStatusData.closeDayRecord = json.closeDayRecord || null;
-
-        localStorage.setItem('jeol_store_opened', storeStatusData.isStoreOpened ? 'true' : 'false');
-        if (storeStatusData.openedAt) {
-          localStorage.setItem('jeol_store_opened_at', storeStatusData.openedAt);
-        } else {
-          localStorage.removeItem('jeol_store_opened_at');
-        }
-        if (storeStatusData.closedAt) {
-          localStorage.setItem('jeol_store_closed_at', storeStatusData.closedAt);
-        } else {
-          localStorage.removeItem('jeol_store_closed_at');
-        }
-        if (storeStatusData.closeDayRecord) {
-          localStorage.setItem('jeol_close_day_record', JSON.stringify(storeStatusData.closeDayRecord));
-        } else {
-          localStorage.removeItem('jeol_close_day_record');
-        }
-        return;
+        activeBatchData = json.activeBatch || null;
       }
     }
   } catch (err) {
-    console.warn("Using local store status fallback:", err.message);
+    console.warn("Failed fetching store status:", err.message);
   }
-
-  // Local fallback for offline or standalone file:/// mode
-  const saved = localStorage.getItem('jeol_store_opened') === 'true';
-  storeStatusData.isStoreOpened = saved;
-  storeStatusData.openedAt = localStorage.getItem('jeol_store_opened_at');
-  storeStatusData.closedAt = localStorage.getItem('jeol_store_closed_at');
-  try {
-    const rec = localStorage.getItem('jeol_close_day_record');
-    if (rec) storeStatusData.closeDayRecord = JSON.parse(rec);
-  } catch {}
 }
 
-// --- Store State & Storage Helpers ---
+// --- Store State Helpers ---
 function getStoreOpenedState() {
-  if (storeStatusData && typeof storeStatusData.isStoreOpened === 'boolean') {
-    return storeStatusData.isStoreOpened;
-  }
-  const saved = localStorage.getItem('jeol_store_opened');
-  return saved === 'true';
+  return Boolean(storeStatusData && storeStatusData.isStoreOpened);
 }
 
-function setStoreOpenedState(opened, timeStr = null) {
+function setStoreOpenedState(opened, timeStr = null, openedBy = null) {
   storeStatusData.isStoreOpened = opened;
-  localStorage.setItem('jeol_store_opened', opened ? 'true' : 'false');
   if (opened && timeStr) {
     storeStatusData.openedAt = timeStr;
-    localStorage.setItem('jeol_store_opened_at', timeStr);
   } else if (!opened) {
     storeStatusData.openedAt = null;
-    localStorage.removeItem('jeol_store_opened_at');
   }
+  if (openedBy) storeStatusData.openedBy = openedBy;
   renderKitchenStoreState();
   renderKitchenStockStatus();
   renderOwnerStoreStatus();
@@ -280,7 +334,7 @@ function renderKitchenStoreState() {
   const closedEl = document.getElementById('kStoreClosedState');
   const openEl = document.getElementById('kStoreOpenState');
   const badge = document.getElementById('storeBadgeHeader');
-  const savedTime = storeStatusData.openedAt || localStorage.getItem('jeol_store_opened_at') || '08:00 WIB';
+  const savedTime = escHtml(storeStatusData.openedAt || 'Hari Ini');
 
   if (isOpened) {
     if (closedEl) closedEl.classList.add('hidden');
@@ -294,7 +348,20 @@ function renderKitchenStoreState() {
     if (openEl) openEl.classList.add('hidden');
     if (badge) {
       badge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1";
-      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> ⏸️ Toko Belum Dibuka`;
+      badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span> Toko Belum Dibuka`;
+    }
+  }
+
+  const closeBtnStage1 = document.getElementById('btnCloseStoreStage1');
+  if (closeBtnStage1) {
+    if (activeBatchData) {
+      closeBtnStage1.disabled = true;
+      closeBtnStage1.classList.add('opacity-50', 'cursor-not-allowed');
+      closeBtnStage1.title = 'Selesaikan batch aktif terlebih dahulu sebelum menutup toko';
+    } else {
+      closeBtnStage1.disabled = false;
+      closeBtnStage1.classList.remove('opacity-50', 'cursor-not-allowed');
+      closeBtnStage1.title = 'Tutup toko dan simpan hitungan stok akhir';
     }
   }
 }
@@ -304,15 +371,10 @@ function renderOwnerStoreStatus() {
   const banner = document.getElementById('ownerStoreStatusBanner');
 
   const isOpened = getStoreOpenedState();
-  const openedAt = storeStatusData.openedAt || localStorage.getItem('jeol_store_opened_at') || '08:00 WIB';
-  const closedAt = storeStatusData.closedAt || localStorage.getItem('jeol_store_closed_at') || '17:00 WIB';
-  let closeRec = storeStatusData.closeDayRecord;
-  if (!closeRec) {
-    try {
-      const saved = localStorage.getItem('jeol_close_day_record');
-      if (saved) closeRec = JSON.parse(saved);
-    } catch {}
-  }
+  const openedAt = escHtml(storeStatusData.openedAt || '-');
+  const openedBy = escHtml(storeStatusData.openedBy || 'Karyawan');
+  const closedAt = escHtml(storeStatusData.closedAt || '-');
+  const closeRec = storeStatusData.closeDayRecord;
 
   // Update Sidebar Status Pill
   if (pill) {
@@ -320,8 +382,9 @@ function renderOwnerStoreStatus() {
       pill.className = "text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 flex items-center gap-1.5 border border-emerald-200 shadow-2xs";
       pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span>Shift Aktif (${openedAt})</span>`;
     } else {
+      const closedTime = escHtml(closeRec?.closedAt || storeStatusData.closedAt || 'Belum Buka');
       pill.className = "text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 flex items-center gap-1.5 border border-slate-200";
-      pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span> <span>Shift Ditutup (${closeRec ? closeRec.closedAt : closedAt})</span>`;
+      pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span> <span>${closeRec ? `Shift Tutup (${closedTime})` : 'Toko Belum Buka'}</span>`;
     }
   }
 
@@ -331,17 +394,12 @@ function renderOwnerStoreStatus() {
       banner.className = "bg-gradient-to-r from-emerald-50/90 to-teal-50/60 border border-emerald-200 rounded-3xl p-5 shadow-sm transition-all";
       banner.innerHTML = `
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div class="flex items-center gap-3.5">
-            <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-2xl font-bold shrink-0 shadow-inner">
-              ☀️
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h4 class="font-bold text-slate-800 text-sm sm:text-base">Kedai &amp; Dapur Sedang Buka</h4>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider animate-pulse">Shift Aktif</span>
             </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h4 class="font-bold text-slate-800 text-sm sm:text-base">Status Operasional: Kedai & Dapur Sedang Buka</h4>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider animate-pulse">Shift Aktif</span>
-              </div>
-              <p class="text-xs text-slate-600 mt-0.5">Dapur dibuka pada pukul <strong class="text-slate-800">${openedAt}</strong> oleh Karyawan. Seluruh modul pencatatan resep & batch produksi siap digunakan.</p>
-            </div>
+            <p class="text-xs text-slate-600 mt-0.5">Dibuka pukul <strong class="text-slate-800">${openedAt}</strong> oleh <strong class="text-slate-800">${openedBy}</strong>.</p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <span class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white text-emerald-800 border border-emerald-200 flex items-center gap-1.5 shadow-2xs">
@@ -352,67 +410,53 @@ function renderOwnerStoreStatus() {
       `;
     } else if (closeRec) {
       const isCocok = closeRec.difference === 0;
+      const closedBy = escHtml(closeRec.closedBy || 'Karyawan');
       banner.className = "bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3 transition-all";
       banner.innerHTML = `
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div class="flex items-center gap-3.5">
-            <div class="w-12 h-12 rounded-2xl bg-blue-50 text-[#0F2C59] flex items-center justify-center text-2xl font-bold shrink-0 shadow-inner">
-              🔒
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h4 class="font-bold text-slate-800 text-sm sm:text-base">Rekap Tutup Shift Terakhir</h4>
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isCocok ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'}">
+                ${isCocok ? '✓ Cocok' : 'Ada Selisih'}
+              </span>
             </div>
-            <div>
-              <div class="flex items-center gap-2">
-                <h4 class="font-bold text-slate-800 text-sm sm:text-base">Laporan Rekonsiliasi Tutup Shift Terakhir</h4>
-                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isCocok ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'}">
-                  ${isCocok ? '✓ Cocok Sempurna' : '⚠️ Ada Selisih'}
-                </span>
-              </div>
-              <p class="text-xs text-slate-500 mt-0.5">Shift ditutup pada pukul <strong class="text-slate-700">${closeRec.closedAt}</strong> (${closeRec.date || 'Hari Ini'}) oleh Karyawan Dapur. Data telah tersimpan permanen di database.</p>
-            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Ditutup pukul <strong class="text-slate-700">${escHtml(closeRec.closedAt)}</strong> (${escHtml(closeRec.date || 'Hari Ini')}) oleh <strong class="text-slate-700">${closedBy}</strong>.</p>
           </div>
           <span class="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
-            Shift Selesai & Terkunci
+            Shift Selesai
           </span>
         </div>
-        
-        <!-- Grid Rekap Hitung Fisik Lapangan -->
+
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Sisa di Kedai (Siap Saji):</span>
-            <span class="font-bold text-slate-800 text-sm">${closeRec.physicalKedai} Pcs</span>
+            <span class="text-slate-400 text-[10px] block font-medium">Sisa di Kedai:</span>
+            <span class="font-bold text-slate-800 text-sm">${Number(closeRec.physicalKedai) || 0} Pcs</span>
           </div>
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Sisa di Freezer Cadangan:</span>
-            <span class="font-bold text-slate-800 text-sm">${closeRec.physicalFreezer} Pcs</span>
+            <span class="text-slate-400 text-[10px] block font-medium">Sisa di Freezer:</span>
+            <span class="font-bold text-slate-800 text-sm">${Number(closeRec.physicalFreezer) || 0} Pcs</span>
           </div>
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Total Fisik Terhitung:</span>
-            <span class="font-black text-[#0F2C59] text-sm">${closeRec.totalPhysical} Pcs</span>
+            <span class="text-slate-400 text-[10px] block font-medium">Total Hitung Fisik:</span>
+            <span class="font-black text-[#0F2C59] text-sm">${Number(closeRec.totalPhysical) || 0} Pcs</span>
           </div>
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Selisih Buku vs Fisik:</span>
+            <span class="text-slate-400 text-[10px] block font-medium">Selisih Hitungan:</span>
             <span class="font-black text-sm ${isCocok ? 'text-emerald-600' : 'text-amber-600'}">
-              ${isCocok ? '0 Pcs (Seimbang ✓)' : `${closeRec.difference > 0 ? '+' : ''}${closeRec.difference} Pcs`}
+              ${isCocok ? '0 Pcs (Cocok)' : `${closeRec.difference > 0 ? '+' : ''}${closeRec.difference} Pcs`}
             </span>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 pt-1">
-          <span class="flex items-center gap-1 font-medium text-emerald-700">✓ Kompor & Gas Dipadamkan</span>
-          <span class="flex items-center gap-1 font-medium text-emerald-700">✓ Suhu Freezer Normal (-18°C) & Terkunci</span>
-          ${closeRec.notes ? `<span class="italic text-slate-400 truncate">"${closeRec.notes}"</span>` : ''}
-        </div>
+        ${closeRec.notes ? `<div class="text-[11px] text-slate-500 pt-1 italic">Catatan: "${escHtml(closeRec.notes)}"</div>` : ''}
       `;
     } else {
       banner.className = "bg-white rounded-3xl border border-slate-200 p-5 shadow-sm transition-all";
       banner.innerHTML = `
-        <div class="flex items-center gap-3.5">
-          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center text-2xl font-bold shrink-0">
-            🏪
-          </div>
-          <div>
-            <h4 class="font-bold text-slate-800 text-sm sm:text-base">Status Operasional: Toko Belum Dibuka Hari Ini</h4>
-            <p class="text-xs text-slate-500 mt-0.5">Karyawan dapur belum memulai shift hari ini. Menunggu pembukaan toko via portal Karyawan.</p>
-          </div>
+        <div>
+          <h4 class="font-bold text-slate-800 text-sm sm:text-base">Toko Belum Dibuka Hari Ini</h4>
+          <p class="text-xs text-slate-500 mt-0.5">Menunggu Karyawan membuka toko untuk memulai shift hari ini.</p>
         </div>
       `;
     }
@@ -425,25 +469,25 @@ function showToast(title, message, type = 'success') {
   if (!toastContainer) {
     toastContainer = document.createElement('div');
     toastContainer.id = 'toastContainer';
-    toastContainer.className = 'fixed top-5 right-5 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4';
+    toastContainer.className = 'fixed top-5 right-5 z-[70] flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4';
     document.body.appendChild(toastContainer);
   }
 
   const toast = document.createElement('div');
-  const bgStyles = type === 'success' 
-    ? 'bg-emerald-600 text-white' 
-    : type === 'warning' 
-    ? 'bg-amber-600 text-white' 
+  const bgStyles = type === 'success'
+    ? 'bg-emerald-600 text-white'
+    : type === 'warning'
+    ? 'bg-amber-600 text-white'
     : 'bg-[#0F2C59] text-white';
 
   toast.className = `${bgStyles} shadow-2xl rounded-2xl p-4 flex items-start gap-3 pointer-events-auto transform transition-all duration-300 translate-y-[-20px] opacity-0 border border-white/20`;
-  
-  const icon = type === 'success' ? '☀️' : (type === 'warning' ? '⚠️' : 'ℹ️');
+
+  const icon = type === 'success' ? '✓' : (type === 'warning' ? '⚠️' : 'ℹ️');
   toast.innerHTML = `
-    <div class="text-xl shrink-0">${icon}</div>
-    <div class="flex-1">
-      <div class="font-bold text-sm leading-snug">${title}</div>
-      ${message ? `<div class="text-xs text-white/90 mt-0.5 leading-snug">${message}</div>` : ''}
+    <div class="text-lg font-black shrink-0">${icon}</div>
+    <div class="flex-1 min-w-0">
+      <div class="font-bold text-sm leading-snug">${escHtml(title)}</div>
+      ${message ? `<div class="text-xs text-white/90 mt-0.5 leading-snug">${escHtml(message)}</div>` : ''}
     </div>
   `;
 
@@ -462,98 +506,97 @@ function showToast(title, message, type = 'success') {
   }, 3500);
 }
 
-// --- Live Kitchen Stock Status & Recommendation ---
+// --- Live Kitchen Stock Status & Recommendation (Real DB Values Only) ---
 function renderKitchenStockStatus() {
   const container = document.getElementById('kitchenStockCardsContainer');
   const badge = document.getElementById('kitchenStockUpdatedBadge');
   const recText = document.getElementById('kitchenRecommendationText');
   if (!container) return;
 
-  // Base starting stocks at 08:00 WIB (sebelum produksi hari ini)
-  const baseStocks = {
-    batagor: { key: 'batagor', name: 'Batagor Super', icon: '🥢', stock: 12, minSafe: 20 },
-    pempek_crispy: { key: 'pempek_crispy', name: 'Pempek Crispy', icon: '✨', stock: 16, minSafe: 20 },
-    pempek_lenjer: { key: 'pempek_lenjer', name: 'Pempek Lenjer', icon: '🥟', stock: 48, minSafe: 25 },
-    pempek_adaan: { key: 'pempek_adaan', name: 'Pempek Adaan', icon: '🧆', stock: 65, minSafe: 25 }
-  };
+  const recipeEntries = Object.values(recipesData && Object.keys(recipesData).length ? recipesData : {});
+  const items = recipeEntries.map(r => {
+    let totalStock = 0;
+    if (locationsData) {
+      const kQty = matchLocationQty(locationsData.kedai_outlet?.items, r.key, r.name) || 0;
+      const fQty = matchLocationQty(locationsData.freezer_produk_jadi?.items, r.key, r.name) || 0;
+      totalStock = kQty + fQty;
+    } else if (productsData[r.key]) {
+      totalStock = Number(productsData[r.key].currentStock) || 0;
+    }
 
-  // Akumulasikan semua batch yang telah dimasak hari ini
-  let latestTime = null;
-  const records = batchesData.length ? batchesData : [];
-  records.forEach(b => {
-    let key = b.productKey;
-    if (!key && b.product) {
-      const lower = b.product.toLowerCase();
-      if (lower.includes('batagor')) key = 'batagor';
-      else if (lower.includes('crispy')) key = 'pempek_crispy';
-      else if (lower.includes('lenjer')) key = 'pempek_lenjer';
-      else if (lower.includes('adaan')) key = 'pempek_adaan';
+    const minSafe = 25;
+    let status = 'AMAN ✓';
+    let borderClass = 'border border-slate-200 hover:border-slate-300 bg-white';
+    let badgeClass = 'bg-emerald-100 text-emerald-800';
+    let numClass = 'text-slate-800';
+
+    if (totalStock <= 0) {
+      status = 'KOSONG';
+      borderClass = 'border-2 border-rose-300 hover:border-rose-400 bg-white';
+      badgeClass = 'bg-rose-100 text-rose-800';
+      numClass = 'text-rose-600';
+    } else if (totalStock <= 15) {
+      status = 'KRITIS!';
+      borderClass = 'border-2 border-rose-300 hover:border-rose-400 bg-white';
+      badgeClass = 'bg-rose-100 text-rose-800';
+      numClass = 'text-rose-600';
+    } else if (totalStock <= 30) {
+      status = 'MENIPIS';
+      borderClass = 'border border-amber-300 hover:border-amber-400 bg-white';
+      badgeClass = 'bg-amber-100 text-amber-800';
+      numClass = 'text-amber-600';
     }
-    if (key && baseStocks[key]) {
-      baseStocks[key].stock += (Number(b.actual) || 0);
-      if (b.time) latestTime = b.time;
-    }
+
+    return {
+      key: r.key,
+      name: r.name,
+      perBatch: r.perBatch || 100,
+      stock: totalStock,
+      minSafe,
+      status,
+      borderClass,
+      badgeClass,
+      numClass
+    };
   });
 
-  // Tentukan status dan warna kartu secara dinamis
-  const items = Object.values(baseStocks);
-  items.forEach(p => {
-    if (p.stock <= 15) {
-      p.status = 'KRITIS!';
-      p.alertText = '⚠️ Sisa di kedai hampir habis';
-      p.borderClass = 'border-2 border-rose-300 hover:border-rose-400 bg-white';
-      p.badgeClass = 'bg-rose-100 text-rose-800';
-      p.numClass = 'text-rose-600';
-      p.alertClass = 'text-rose-700';
-    } else if (p.stock <= 30) {
-      p.status = 'MENIPIS';
-      p.alertText = 'Prioritas kedua';
-      p.borderClass = 'border border-amber-300 hover:border-amber-400 bg-white';
-      p.badgeClass = 'bg-amber-100 text-amber-800';
-      p.numClass = 'text-amber-600';
-      p.alertClass = 'text-amber-700';
-    } else {
-      p.status = 'AMAN ✓';
-      p.alertText = 'Stok cukup & melimpah';
-      p.borderClass = 'border border-slate-200 hover:border-slate-300 bg-white';
-      p.badgeClass = 'bg-emerald-100 text-emerald-800';
-      p.numClass = 'text-slate-800';
-      p.alertClass = 'text-emerald-700';
-    }
-  });
-
-  // Render 4 kartu stok dinamis
-  container.innerHTML = items.map(p => `
-    <div onclick="selectMenuCard('${p.key}')" class="cursor-pointer p-3.5 rounded-xl shadow-2xs transition ${p.borderClass}">
-      <div class="flex justify-between items-start gap-1">
-        <span class="text-xs sm:text-sm font-bold text-slate-700">${p.name}</span>
-        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded shrink-0 ${p.badgeClass}">${p.status}</span>
+  if (items.length === 0) {
+    container.innerHTML = `<div class="col-span-full text-center text-xs text-slate-500 py-4">Belum ada menu aktif. Owner dapat menambahkan resep di portal Owner.</div>`;
+  } else {
+    container.innerHTML = items.map(p => `
+      <div onclick="selectMenuCard('${escHtml(p.key)}')" class="cursor-pointer p-3.5 rounded-xl shadow-2xs transition ${p.borderClass}">
+        <div class="flex justify-between items-start gap-1">
+          <span class="text-xs sm:text-sm font-bold text-slate-700">${escHtml(p.name)}</span>
+          <span class="text-[10px] font-extrabold px-2 py-0.5 rounded shrink-0 ${p.badgeClass}">${p.status}</span>
+        </div>
+        <div class="text-2xl font-black mt-1.5 ${p.numClass}">
+          ${p.stock} <span class="text-sm font-semibold text-slate-500">Pcs</span>
+        </div>
       </div>
-      <div class="text-2xl font-black mt-1.5 ${p.numClass}">
-        ${p.stock} <span class="text-sm font-semibold text-slate-500">Pcs</span>
-      </div>
-    </div>
-  `).join('');
+    `).join('');
+  }
 
-  // Update badge waktu pembaharuan
   if (badge) {
-    if (latestTime) {
-      badge.textContent = `Diperbarui: ${latestTime} (Real-time)`;
+    const latestBatch = batchesData && batchesData.length ? batchesData[0] : null;
+    if (latestBatch && latestBatch.time) {
+      badge.textContent = `Diperbarui: ${latestBatch.time}`;
     } else {
-      const timeStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      badge.textContent = `Diperbarui: Hari Ini ${timeStr} WIB`;
+      badge.textContent = `Diperbarui: Hari Ini ${getLiveTimeWib()}`;
     }
   }
 
-  // Update Kotak Rekomendasi "Saran Dapur Hari Ini"
   if (recText) {
+    if (items.length === 0) {
+      recText.innerHTML = `<strong>Saran Dapur:</strong> Belum ada daftar menu tersedia.`;
+      return;
+    }
     const sorted = [...items].sort((a, b) => a.stock - b.stock);
     const lowest = sorted[0];
 
     if (lowest && lowest.stock <= 30) {
-      recText.innerHTML = `<strong>Saran Dapur Hari Ini:</strong> Stok sisa <strong>${lowest.name}</strong> tersisa <strong>${lowest.stock} Pcs</strong> (di bawah batas aman ${lowest.minSafe} Pcs). Sistem menyarankan untuk membuat <strong>Target 200 Pcs ${lowest.name}</strong> berikutnya!`;
+      recText.innerHTML = `<strong>Saran Dapur:</strong> Stok <strong>${escHtml(lowest.name)}</strong> tersisa <strong>${lowest.stock} Pcs</strong>. Disarankan membuat <strong>${lowest.perBatch} Pcs ${escHtml(lowest.name)}</strong> berikutnya.`;
     } else {
-      recText.innerHTML = `<strong>Saran Dapur Hari Ini:</strong> Seluruh menu saat ini berstatus <strong>AMAN ✓</strong> (${sorted.map(s => `${s.name}: ${s.stock} Pcs`).join(', ')}). Dapur dapat memasak batch reguler atau persiapan stok freezer beku.`;
+      recText.innerHTML = `<strong>Saran Dapur:</strong> Seluruh menu berstatus <strong>AMAN ✓</strong> (${sorted.map(s => `${escHtml(s.name)}: ${s.stock} Pcs`).join(', ')}).`;
     }
   }
 }
@@ -565,30 +608,32 @@ function updateCycleDOM() {
   const elJual = document.getElementById('cyclePenjualanKeluar');
   const elSampel = document.getElementById('cycleSampelKeluar');
   const elAkhir = document.getElementById('cycleStokAkhir');
-  const elFisikBreakdown = document.getElementById('cycleFisikBreakdown');
   const elFormulaText = document.getElementById('cycleFormulaText');
   const elOpnameBadge = document.getElementById('cycleOpnameBadge');
 
-  if (elAwal && cycleData.stokAwal !== undefined) elAwal.innerHTML = `${cycleData.stokAwal} <span class="text-xs font-normal">Pcs</span>`;
-  if (elMasuk && cycleData.masukProduksi !== undefined) elMasuk.innerHTML = `+${cycleData.masukProduksi} <span class="text-xs font-normal">Pcs</span>`;
-  if (elJual && cycleData.keluarPenjualanRandu !== undefined) elJual.innerHTML = `-${cycleData.keluarPenjualanRandu} <span class="text-xs font-normal">Pcs</span>`;
-  if (elSampel && cycleData.keluarSampel !== undefined) elSampel.innerHTML = `-${cycleData.keluarSampel} <span class="text-xs font-normal">Pcs</span>`;
-  if (elAkhir && cycleData.sisaAkhirBuku !== undefined) elAkhir.innerHTML = `${cycleData.sisaAkhirBuku} <span class="text-xs font-normal">Pcs</span>`;
+  const stokAwal = Number(cycleData.stokAwal) || 0;
+  const masuk = Number(cycleData.masukProduksi) || 0;
+  const keluarJual = Number(cycleData.keluarPenjualanRandu) || 0;
+  const keluarSampel = Number(cycleData.keluarSampel) || 0;
+  const sisaAkhir = Number(cycleData.sisaAkhirBuku) || 0;
 
-  if (elFisikBreakdown && cycleData.sisaFisikKedai !== undefined && cycleData.sisaFisikFreezer !== undefined) {
-    elFisikBreakdown.textContent = `${cycleData.sisaFisikKedai} Kedai • ${cycleData.sisaFisikFreezer} Freezer`;
-  }
-  if (elFormulaText && cycleData.stokAwal !== undefined) {
-    elFormulaText.innerHTML = `Stok Akhir = ${cycleData.stokAwal} (Awal) + ${cycleData.masukProduksi} (Masak) - ${cycleData.keluarPenjualanRandu} (Jual) - ${cycleData.keluarSampel} (Sampel) = <strong>${cycleData.sisaAkhirBuku} Pcs</strong>`;
+  if (elAwal) elAwal.innerHTML = `${stokAwal} <span class="text-xs font-normal">Pcs</span>`;
+  if (elMasuk) elMasuk.innerHTML = `+${masuk} <span class="text-xs font-normal">Pcs</span>`;
+  if (elJual) elJual.innerHTML = `-${keluarJual} <span class="text-xs font-normal">Pcs</span>`;
+  if (elSampel) elSampel.innerHTML = `-${keluarSampel} <span class="text-xs font-normal">Pcs</span>`;
+  if (elAkhir) elAkhir.innerHTML = `${sisaAkhir} <span class="text-xs font-normal">Pcs</span>`;
+
+  if (elFormulaText) {
+    elFormulaText.innerHTML = `Sisa = ${stokAwal} (Awal) + ${masuk} (Masak) - ${keluarJual} (Jual) - ${keluarSampel} (Keluar Lain) = <strong>${sisaAkhir} Pcs</strong>`;
   }
   if (elOpnameBadge) {
-    const diff = cycleData.selisih !== undefined ? cycleData.selisih : ((cycleData.totalFisikHitung || 0) - (cycleData.sisaAkhirBuku || 0));
+    const diff = cycleData.selisih !== undefined ? Number(cycleData.selisih) : ((Number(cycleData.totalFisikHitung) || 0) - sisaAkhir);
     if (diff === 0) {
       elOpnameBadge.className = "text-emerald-700 font-bold bg-emerald-100/60 px-2.5 py-0.5 rounded-lg flex items-center gap-1";
-      elOpnameBadge.innerHTML = `<span>✓ Opname Fisik Akhir: Cocok (0 Selisih)</span>`;
+      elOpnameBadge.innerHTML = `<span>✓ Hitungan Akhir: Cocok (0 Selisih)</span>`;
     } else {
       elOpnameBadge.className = "text-amber-700 font-bold bg-amber-100/60 px-2.5 py-0.5 rounded-lg flex items-center gap-1";
-      elOpnameBadge.innerHTML = `<span>⚠️ Selisih Fisik: ${diff > 0 ? '+' : ''}${diff} Pcs</span>`;
+      elOpnameBadge.innerHTML = `<span>⚠️ Selisih Hitungan: ${diff > 0 ? '+' : ''}${diff} Pcs</span>`;
     }
   }
 }
@@ -596,44 +641,284 @@ function updateCycleDOM() {
 // --- Authentication ---
 let selectedLoginRole = 'karyawan';
 
-function selectRoleForLogin(role) {
-  selectedLoginRole = role;
-  document.getElementById('loginStepRole').classList.add('hidden');
-  document.getElementById('loginStepPin').classList.remove('hidden');
-  
-  const alertEl = document.getElementById('loginPinAlert');
-  if (alertEl) alertEl.classList.add('hidden');
-  
-  const pinInput = document.getElementById('pinInput');
-  if (pinInput) {
-    pinInput.value = '';
-    pinInput.focus();
+function showLoginScreenStep(step = 'password') {
+  const isPasswordStep = step === 'password';
+  const shell = document.getElementById('loginShellContainer');
+  if (shell) {
+    shell.classList.remove('max-w-4xl', 'max-w-md');
+    shell.classList.add(isPasswordStep ? 'max-w-4xl' : 'max-w-md');
   }
 
+  const mascotPanel = document.getElementById('loginMascotPanel');
+  if (mascotPanel) {
+    mascotPanel.classList.toggle('hidden', !isPasswordStep);
+  }
+
+  const compactHeader = document.getElementById('loginCompactHeader');
+  if (compactHeader) {
+    compactHeader.classList.toggle('hidden', isPasswordStep);
+  }
+
+  const formCol = document.getElementById('loginFormColumn');
+  if (formCol) {
+    formCol.classList.remove('md:col-span-7', 'md:col-span-12');
+    formCol.classList.add(isPasswordStep ? 'md:col-span-7' : 'md:col-span-12');
+  }
+
+  document.getElementById('loginStepPassword')?.classList.toggle('hidden', step !== 'password');
+  document.getElementById('loginStepRole')?.classList.toggle('hidden', step !== 'role');
+  document.getElementById('loginStepPin')?.classList.toggle('hidden', step !== 'pin');
+
+  if (step === 'password') {
+    document.getElementById('loginPwAlert')?.classList.add('hidden');
+    const pinInput = document.getElementById('pinInput');
+    if (pinInput) pinInput.value = '';
+    const emailInput = document.getElementById('loginEmailInput');
+    if (emailInput && !document.getElementById('screenLogin')?.classList.contains('hidden')) {
+      setTimeout(() => emailInput.focus(), 50);
+    }
+  } else if (step === 'role') {
+    const pinInput = document.getElementById('pinInput');
+    if (pinInput) pinInput.value = '';
+    document.getElementById('loginPinAlert')?.classList.add('hidden');
+  } else if (step === 'pin') {
+    document.getElementById('loginPinAlert')?.classList.add('hidden');
+    const pinInput = document.getElementById('pinInput');
+    if (pinInput) {
+      pinInput.value = '';
+      pinInput.focus();
+    }
+  }
+}
+
+function togglePasswordVisibility() {
+  const pwInput = document.getElementById('loginPasswordInput');
+  const btn = document.getElementById('btnTogglePwVisibility');
+  if (!pwInput || !btn) return;
+  const showing = pwInput.type === 'text';
+  pwInput.type = showing ? 'password' : 'text';
+  btn.setAttribute('aria-pressed', String(!showing));
+  btn.innerHTML = showing
+    ? `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`
+    : `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88"/></svg>`;
+}
+
+let lastRecoveredEmail = '';
+
+async function copyRecoveryCode(elementId) {
+  const code = document.getElementById(elementId)?.textContent?.trim();
+  if (!code) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('Kode Disalin', `Kode pemulihan ${code} berhasil disalin. Simpan di tempat aman.`, 'success');
+  } catch {
+    showToast('Catat Kode Pemulihan', `Salin manual kode ini: ${code}`, 'info');
+  }
+}
+
+function openForgotPasswordModal() {
+  const modal = document.getElementById('modalForgotPassword');
+  if (!modal) return;
+  const loginEmail = (document.getElementById('loginEmailInput')?.value || '').trim();
+  const emailEl = document.getElementById('forgotEmailInput');
+  const codeEl = document.getElementById('forgotRecoveryCodeInput');
+  const pwEl = document.getElementById('forgotNewPwInput');
+  const revokeEl = document.getElementById('forgotRevokeDevicesCheckbox');
+  const alertEl = document.getElementById('forgotPwModalAlert');
+  const formView = document.getElementById('forgotPwFormView');
+  const successView = document.getElementById('forgotPwSuccessView');
+
+  lastRecoveredEmail = '';
+  if (emailEl) emailEl.value = loginEmail;
+  if (codeEl) codeEl.value = '';
+  if (pwEl) pwEl.value = '';
+  if (revokeEl) revokeEl.checked = false;
+  if (alertEl) alertEl.classList.add('hidden');
+  if (formView) formView.classList.remove('hidden');
+  if (successView) successView.classList.add('hidden');
+
+  modal.classList.remove('hidden');
+  setTimeout(() => (loginEmail ? codeEl : emailEl)?.focus(), 50);
+}
+
+function closeForgotPasswordModal() {
+  document.getElementById('modalForgotPassword')?.classList.add('hidden');
+}
+
+function showForgotPasswordHelp() {
+  openForgotPasswordModal();
+}
+
+async function handleResetPasswordWithRecovery() {
+  const emailEl = document.getElementById('forgotEmailInput');
+  const codeEl = document.getElementById('forgotRecoveryCodeInput');
+  const pwEl = document.getElementById('forgotNewPwInput');
+  const revokeEl = document.getElementById('forgotRevokeDevicesCheckbox');
+  const alertEl = document.getElementById('forgotPwModalAlert');
+
+  const identifier = (emailEl?.value || '').trim();
+  const recoveryCode = (codeEl?.value || '').trim();
+  const newPassword = pwEl?.value || '';
+  const revokeOtherDevices = Boolean(revokeEl?.checked);
+
+  if (!identifier || !recoveryCode || !newPassword) {
+    if (alertEl) {
+      alertEl.textContent = 'Email / username, kode pemulihan, dan password baru wajib diisi.';
+      alertEl.classList.remove('hidden');
+    }
+    return;
+  }
+  if (newPassword.length < 6) {
+    if (alertEl) {
+      alertEl.textContent = 'Password baru minimal 6 karakter.';
+      alertEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  return withButtonLock('btnSubmitForgotRecovery', async () => {
+    try {
+      const res = await fetch('/api/auth/reset-password-recovery', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, recoveryCode, newPassword, revokeOtherDevices })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        if (alertEl) {
+          alertEl.textContent = json.message || 'Gagal mereset password. Periksa email & kode pemulihan.';
+          alertEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (alertEl) alertEl.classList.add('hidden');
+      lastRecoveredEmail = json.email || identifier;
+      const newCodeEl = document.getElementById('forgotNewRecoveryCode');
+      if (newCodeEl) newCodeEl.textContent = json.recoveryCode || '';
+      document.getElementById('forgotPwFormView')?.classList.add('hidden');
+      document.getElementById('forgotPwSuccessView')?.classList.remove('hidden');
+      if (pwEl) pwEl.value = '';
+      if (codeEl) codeEl.value = '';
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = 'Tidak dapat terhubung ke server. Periksa koneksi Anda.';
+        alertEl.classList.remove('hidden');
+      }
+    }
+  });
+}
+
+function finishForgotPasswordFlow() {
+  closeForgotPasswordModal();
+  const loginEmailEl = document.getElementById('loginEmailInput');
+  const loginPwEl = document.getElementById('loginPasswordInput');
+  if (loginEmailEl && lastRecoveredEmail) {
+    loginEmailEl.value = lastRecoveredEmail;
+  }
+  if (loginPwEl) {
+    loginPwEl.value = '';
+    setTimeout(() => loginPwEl.focus(), 50);
+  }
+  showToast('Password Direset', 'Silakan masuk menggunakan password baru Anda.', 'success');
+}
+
+async function handlePasswordLogin() {
+  const emailInput = document.getElementById('loginEmailInput');
+  const pwInput = document.getElementById('loginPasswordInput');
+  const rememberEl = document.getElementById('rememberDeviceCheckbox');
+  const alertEl = document.getElementById('loginPwAlert');
+
+  const identifier = (emailInput?.value || '').trim();
+  const password = pwInput?.value || '';
+  const rememberDevice = rememberEl ? Boolean(rememberEl.checked) : true;
+
+  if (!identifier || !password) {
+    if (alertEl) {
+      alertEl.textContent = 'Masukkan email / username dan password terlebih dahulu.';
+      alertEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  return withButtonLock('btnPasswordLogin', async () => {
+    try {
+      const res = await fetch('/api/auth/password-login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password, rememberDevice })
+      });
+      const json = await res.json();
+      if (res.ok && json.success && json.user) {
+        currentDeviceAuthorized = Boolean(json.deviceAuthorized);
+        if (alertEl) alertEl.classList.add('hidden');
+        if (pwInput) {
+          pwInput.value = '';
+          pwInput.type = 'password';
+        }
+        await loginAs(json.user);
+        showToast(
+          'Perangkat Terverifikasi',
+          json.deviceAuthorized
+            ? 'Perangkat ini diingat selama 30 hari untuk akses cepat menggunakan PIN.'
+            : 'Berhasil masuk untuk sesi ini saja (perangkat tidak diingat).',
+          'success'
+        );
+      } else if (alertEl) {
+        alertEl.textContent = json.message || 'Email / username atau password tidak sesuai.';
+        alertEl.classList.remove('hidden');
+      }
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = 'Tidak dapat terhubung ke server. Periksa koneksi Anda.';
+        alertEl.classList.remove('hidden');
+      }
+    }
+  });
+}
+
+async function handleLockDevice() {
+  const ok = await showConfirmModal(
+    'Kunci Perangkat Ini?',
+    'Perangkat ini akan dikembalikan ke layar Email & Password. Staf tidak bisa memakai PIN sampai Owner login ulang di perangkat ini.',
+    'Ya, Kunci Perangkat'
+  );
+  if (!ok) return;
+  await logout(true, true);
+  showToast('Perangkat Dikunci', 'Akses PIN cepat pada perangkat ini telah dikunci.', 'info');
+}
+
+function selectRoleForLogin(role) {
+  selectedLoginRole = role;
+  showLoginScreenStep('pin');
+
   const titleEl = document.getElementById('loginRoleTitle');
-  const avatarEl = document.getElementById('loginRoleAvatar');
   if (role === 'karyawan') {
-    if (titleEl) titleEl.innerText = "Karyawan";
-    if (avatarEl) {
-      avatarEl.innerText = "👨‍🍳";
-      avatarEl.className = "w-14 h-14 rounded-2xl bg-blue-100 text-[#0F2C59] flex items-center justify-center font-bold text-3xl mx-auto shadow-xs mb-2";
+    if (titleEl) {
+      titleEl.innerText = "Karyawan";
+      titleEl.className = "text-xl font-black text-[#0F2C59]";
     }
   } else {
-    if (titleEl) titleEl.innerText = "Owner";
-    if (avatarEl) {
-      avatarEl.innerText = "👑";
-      avatarEl.className = "w-14 h-14 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-3xl mx-auto shadow-xs mb-2";
+    if (titleEl) {
+      titleEl.innerText = "Owner";
+      titleEl.className = "text-xl font-black text-[#B5212A]";
     }
   }
 }
 
 function backToRoleSelect() {
-  document.getElementById('loginStepPin').classList.add('hidden');
-  document.getElementById('loginStepRole').classList.remove('hidden');
-  const pinInput = document.getElementById('pinInput');
-  if (pinInput) pinInput.value = '';
-  const alertEl = document.getElementById('loginPinAlert');
-  if (alertEl) alertEl.classList.add('hidden');
+  showLoginScreenStep('role');
 }
 
 function appendPinDigit(digit) {
@@ -661,11 +946,12 @@ function backspacePinInput() {
 }
 
 async function handlePinLogin() {
-  const pin = document.getElementById('pinInput').value.trim();
+  const pinInput = document.getElementById('pinInput');
+  const pin = (pinInput?.value || '').trim();
   const alertEl = document.getElementById('loginPinAlert');
-  if (!pin) {
+  if (!/^\d{4}$/.test(pin)) {
     if (alertEl) {
-      alertEl.innerText = "Silakan masukkan 4 digit PIN.";
+      alertEl.innerText = "Silakan masukkan 4 digit angka PIN.";
       alertEl.classList.remove('hidden');
     }
     return;
@@ -674,62 +960,78 @@ async function handlePinLogin() {
   try {
     const res = await fetch('/api/auth/login', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin, role: selectedLoginRole })
     });
     const json = await res.json();
-    if (json.success && json.user) {
-      loginAs(json.user.role);
+    if (res.ok && json.success && json.user) {
+      if (alertEl) alertEl.classList.add('hidden');
+      await loginAs(json.user);
+    } else if (res.status === 403 && json.code === 'DEVICE_NOT_AUTHORIZED') {
+      currentDeviceAuthorized = false;
+      if (pinInput) pinInput.value = '';
+      showLoginScreenStep('password');
+      const pwAlert = document.getElementById('loginPwAlert');
+      if (pwAlert) {
+        pwAlert.textContent = json.message || 'Perangkat belum terhubung. Silakan masuk dengan Email & Password.';
+        pwAlert.classList.remove('hidden');
+      }
+      showToast('Perangkat Belum Diizinkan', json.message || 'Masukkan Email & Password Owner terlebih dahulu.', 'warning');
     } else {
       if (alertEl) {
         alertEl.innerText = json.message || "PIN tidak sesuai.";
         alertEl.classList.remove('hidden');
       }
+      if (pinInput) pinInput.value = '';
     }
   } catch (err) {
-    // Local fallback with strict role validation
-    if (selectedLoginRole === 'karyawan') {
-      if (pin === '1234') {
-        loginAs('karyawan');
-      } else {
-        if (alertEl) {
-          alertEl.innerText = "PIN tidak sesuai untuk peran Karyawan. Gunakan PIN 1234.";
-          alertEl.classList.remove('hidden');
-        }
-      }
-    } else if (selectedLoginRole === 'owner') {
-      if (pin === '8888') {
-        loginAs('owner');
-      } else {
-        if (alertEl) {
-          alertEl.innerText = "PIN tidak sesuai untuk peran Owner. Gunakan PIN 8888.";
-          alertEl.classList.remove('hidden');
-        }
-      }
+    if (alertEl) {
+      alertEl.innerText = "Tidak dapat terhubung ke server. Periksa koneksi Anda.";
+      alertEl.classList.remove('hidden');
     }
   }
 }
 
-async function loginAs(role) {
-  currentRole = role;
+async function loginAs(roleOrUser) {
+  const userObj = typeof roleOrUser === 'object' && roleOrUser
+    ? roleOrUser
+    : { id: '', name: roleOrUser === 'owner' ? 'Owner' : 'Karyawan', role: roleOrUser, mustRotatePin: false, mustChangePassword: false };
+
+  currentUser = userObj;
+  currentRole = userObj.role;
   document.getElementById('screenLogin').classList.add('hidden');
 
-  await fetchStoreStatus();
-  renderKitchenStoreState();
-  renderKitchenStockStatus();
-  renderOwnerStoreStatus();
+  const kBadge = document.getElementById('kitchenOperatorBadge');
+  if (kBadge) kBadge.textContent = `Staf: ${userObj.name}`;
+  const oName = document.getElementById('ownerUserName');
+  if (oName) oName.textContent = userObj.name;
 
-  if (role === 'karyawan') {
+  await Promise.all([
+    fetchMasterData(),
+    fetchInventorySummary(),
+    fetchStoreStatus()
+  ]);
+
+  if (currentRole === 'karyawan') {
     document.getElementById('screenKitchen').classList.remove('hidden');
     document.getElementById('screenOwner').classList.add('hidden');
     await fetchBatches();
+    renderKitchenMenuCards();
     renderKitchenStoreState();
     renderKitchenStockStatus();
+    syncKitchenStageFromActiveBatch();
   } else {
     document.getElementById('screenKitchen').classList.add('hidden');
     document.getElementById('screenOwner').classList.remove('hidden');
-    await fetchInventorySummary();
-    await fetchBatches();
+    await Promise.all([
+      fetchMaterialLogs(),
+      fetchBatches(),
+      fetchAnomalyActions(),
+      fetchAndRenderUsers(),
+      fetchAndRenderTrustedDevices()
+    ]);
+    syncOwnerCredentialsForm();
     setOwnerTab('summary');
     renderOwnerStoreStatus();
     renderOwnerKpiCards();
@@ -738,90 +1040,274 @@ async function loginAs(role) {
     renderOwnerInventoryTable();
     renderOwnerBomCards();
     renderOwnerShiftPill();
-    // Samakan tombol periode grafik dengan periode aktif
+
     ['today', '7d', 'this_month', 'last_month'].forEach(pr => {
       const cbtn = document.getElementById('btnC_' + pr);
       if (cbtn) cbtn.className = pr === currentOwnerPeriod
-        ? "px-2.5 py-1 rounded-lg bg-white text-[#0F2C59] shadow-xs transition font-bold"
-        : "px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition font-bold";
+        ? "px-2.5 py-1 rounded-lg bg-white text-[#B5212A] shadow-xs transition font-bold"
+        : "px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition font-bold";
     });
     const lastBtn = document.getElementById('btnC_last_month');
     if (lastBtn) lastBtn.textContent = `Bulan Lalu (${monthLabel(-1, true)})`;
-    setTimeout(() => drawChart(7), 150);
-    refreshOwnerData();
+    setTimeout(() => drawChart(), 150);
+    renderOwnerAnalytics();
     startOwnerAutoRefresh();
+
+    if (userObj.mustChangePassword) {
+      showToast('Password Awal Aktif', 'Demi keamanan deploy publik, segera ganti Email / Password awal di menu Kelola Akun & PIN.', 'warning');
+    } else if (userObj.mustRotatePin) {
+      showToast('Keamanan Akun', 'Owner masih memakai PIN awal. Disarankan membuat akun pribadi / ganti PIN di menu Kelola Akun & PIN.', 'warning');
+    }
   }
 }
 
-function logout() {
+async function logout(callServer = true, revokeDevice = false) {
+  currentUser = null;
   currentRole = null;
+  activeBatchData = null;
   stopOwnerAutoRefresh();
+  if (callServer) {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revokeDevice: Boolean(revokeDevice) })
+      });
+    } catch {}
+  }
   document.getElementById('screenKitchen').classList.add('hidden');
   document.getElementById('screenOwner').classList.add('hidden');
   document.getElementById('screenLogin').classList.remove('hidden');
-  backToRoleSelect();
   closeOwnerMobileSidebar();
+
+  if (revokeDevice) {
+    currentDeviceAuthorized = false;
+    showLoginScreenStep('password');
+    return;
+  }
+
+  let nextStep = currentDeviceAuthorized ? 'role' : 'password';
+  try {
+    const meRes = await fetch('/api/auth/me', { credentials: 'same-origin' });
+    if (meRes.ok) {
+      const meJson = await meRes.json();
+      currentDeviceAuthorized = Boolean(meJson.deviceAuthorized);
+      nextStep = meJson.deviceAuthorized ? 'role' : 'password';
+    }
+  } catch {}
+  showLoginScreenStep(nextStep);
+}
+
+// --- Kitchen: Helpers & Dynamic Menu Resolution ---
+function getAvailableMenusMap() {
+  if (recipesData && Object.keys(recipesData).length > 0) {
+    return recipesData;
+  }
+  return LOCAL_MENU_DB;
+}
+
+function getActiveMenu(key) {
+  const map = getAvailableMenusMap();
+  if (map[key]) return map[key];
+  const firstKey = Object.keys(map)[0];
+  return firstKey ? map[firstKey] : LOCAL_MENU_DB.batagor;
+}
+
+function inferMenuCategory(menu) {
+  const rawCat = String(menu?.category || '').toLowerCase();
+  if (rawCat.includes('batagor')) return 'batagor';
+  if (rawCat.includes('cuko') || rawCat.includes('kuah')) return 'cuko';
+  if (rawCat.includes('pempek')) return 'pempek';
+  const k = String(menu?.key || menu?.name || '').toLowerCase();
+  if (k.includes('batagor')) return 'batagor';
+  if (k.includes('cuko') || k.includes('kuah')) return 'cuko';
+  return 'pempek';
+}
+
+function renderKitchenMenuCards() {
+  const grid = document.getElementById('menuCardsGrid');
+  if (!grid) return;
+
+  const map = getAvailableMenusMap();
+  const keys = Object.keys(map);
+  if (keys.length === 0) {
+    grid.innerHTML = `<div class="col-span-full text-center text-xs text-slate-500 p-4 border border-dashed border-slate-300 rounded-2xl">Belum ada menu aktif. Hubungi Owner untuk menambah resep.</div>`;
+    return;
+  }
+
+  if (!map[selectedMenuKey]) {
+    selectedMenuKey = keys[0];
+    currentTargetPcs = map[selectedMenuKey].perBatch || 100;
+  }
+
+  grid.innerHTML = keys.map(k => {
+    const m = map[k];
+    const cat = inferMenuCategory({ ...m, key: k });
+    const icon = escHtml(m.icon || (cat === 'batagor' ? '🥢' : cat === 'cuko' ? '🥣' : '🥟'));
+    const isSelected = k === selectedMenuKey;
+    const catLabel = cat === 'batagor' ? 'Batagor' : cat === 'cuko' ? 'Cuko & Kuah' : 'Pempek';
+    const iconBg = cat === 'batagor' ? 'bg-amber-100 text-amber-800' : cat === 'cuko' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-[#0F2C59]';
+
+    return `
+      <div id="card_${escHtml(k)}" data-key="${escHtml(k)}" data-category="${cat}" onclick="selectMenuCard('${escHtml(k)}')"
+        class="card-lift menu-card cursor-pointer touch-target p-4 rounded-2xl transition flex items-center justify-between ${isSelected ? 'border-2 border-[#B5212A] bg-rose-50/50 shadow-md' : 'border-2 border-slate-200 bg-white hover:border-rose-200 hover:shadow-xs'}">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl ${iconBg} flex items-center justify-center text-2xl shrink-0 shadow-2xs">${icon}</div>
+          <div>
+            <div class="font-bold text-slate-800 text-sm sm:text-base">${escHtml(m.name)}</div>
+            <div class="text-[11px] text-slate-500">${catLabel} • 1 resep = ${Number(m.perBatch) || 100} Pcs</div>
+          </div>
+        </div>
+        <span id="check_${escHtml(k)}" class="${isSelected ? '' : 'hidden'} w-6 h-6 rounded-full bg-[#B5212A] text-white text-xs font-black flex items-center justify-center shrink-0">✓</span>
+      </div>
+    `;
+  }).join('');
+
+  filterKitchenCategory(selectedKitchenCategory || 'all');
+  updateMenuSummary();
+  renderIngredientsList();
+}
+
+function resetKitchenStageUiToStep1() {
+  const s1 = document.getElementById('stageSelectMenu');
+  const s2 = document.getElementById('stageRunning');
+  const s3 = document.getElementById('stageFinish');
+  const s4 = document.getElementById('stageAllocate');
+  if (s1) s1.classList.remove('hidden');
+  if (s2) s2.classList.add('hidden');
+  if (s3) s3.classList.add('hidden');
+  if (s4) s4.classList.add('hidden');
+
+  const stText = document.getElementById('kStepperStageText');
+  if (stText) stText.innerText = "Tahap 1: Pilih Menu & Target";
+  const b2 = document.getElementById('barStage2');
+  const b3 = document.getElementById('barStage3');
+  const b4 = document.getElementById('barStage4');
+  if (b2) b2.className = "h-2.5 rounded-full bg-slate-200 transition-all";
+  if (b3) b3.className = "h-2.5 rounded-full bg-slate-200 transition-all";
+  if (b4) b4.className = "h-2.5 rounded-full bg-slate-200 transition-all";
+}
+
+function resetStage3ReasonPills() {
+  selectedReasons = [];
+  document.querySelectorAll('#reasonChipsGroup .reason-pill').forEach(btn => {
+    const raw = btn.textContent.replace(/^✓\s*/, '').trim();
+    btn.className = "reason-pill touch-target px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-amber-300 transition";
+    btn.innerHTML = `<span>${escHtml(raw)}</span>`;
+  });
+  const customInp = document.getElementById('customReasonInput');
+  if (customInp) customInp.value = '';
+}
+
+function syncKitchenStageFromActiveBatch() {
+  if (!activeBatchData) {
+    resetKitchenStageUiToStep1();
+    const inp = document.getElementById('manualTargetInput');
+    const menu = getActiveMenu(selectedMenuKey);
+    if (!currentTargetPcs) currentTargetPcs = menu.perBatch || 100;
+    if (inp) inp.value = currentTargetPcs;
+    updateTargetPresetButtons(currentTargetPcs);
+    updateMenuSummary();
+    renderIngredientsList();
+    return;
+  }
+
+  selectedMenuKey = activeBatchData.productKey || selectedMenuKey;
+  currentTargetPcs = Number(activeBatchData.targetOutput) || 100;
+
+  if (activeBatchData.status === 'COOKED_WAITING_ALLOCATION') {
+    document.getElementById('stageSelectMenu')?.classList.add('hidden');
+    document.getElementById('stageRunning')?.classList.add('hidden');
+    document.getElementById('stageFinish')?.classList.remove('hidden');
+    document.getElementById('stageAllocate')?.classList.add('hidden');
+
+    const stText = document.getElementById('kStepperStageText');
+    if (stText) stText.innerText = "Tahap 3: Catat Hasil & Gagal";
+    document.getElementById('barStage2').className = "h-2.5 rounded-full bg-amber-500 transition-all";
+    document.getElementById('barStage3').className = "h-2.5 rounded-full bg-[#3A86FF] transition-all";
+    document.getElementById('barStage4').className = "h-2.5 rounded-full bg-slate-200 transition-all";
+
+    const idBadge3 = document.getElementById('stage3BatchIdBadge');
+    if (idBadge3) idBadge3.textContent = activeBatchData.id || '-';
+    const targetEl = document.getElementById('stage3TargetText');
+    if (targetEl) targetEl.innerText = `${currentTargetPcs} Pcs`;
+    const actualInp = document.getElementById('actualOutputInput');
+    if (actualInp) actualInp.value = activeBatchData.actual ?? currentTargetPcs;
+    const rejectInp = document.getElementById('rejectOutputInput');
+    if (rejectInp) rejectInp.value = activeBatchData.rejectQty ?? 0;
+
+    handleActualInputChange();
+  } else {
+    document.getElementById('stageSelectMenu')?.classList.add('hidden');
+    document.getElementById('stageRunning')?.classList.remove('hidden');
+    document.getElementById('stageFinish')?.classList.add('hidden');
+    document.getElementById('stageAllocate')?.classList.add('hidden');
+
+    const stText = document.getElementById('kStepperStageText');
+    if (stText) stText.innerText = "Tahap 2: Sedang Memasak";
+    document.getElementById('barStage2').className = "h-2.5 rounded-full bg-amber-500 transition-all";
+    document.getElementById('barStage3').className = "h-2.5 rounded-full bg-slate-200 transition-all";
+    document.getElementById('barStage4').className = "h-2.5 rounded-full bg-slate-200 transition-all";
+
+    const idBadge2 = document.getElementById('stage2BatchIdBadge');
+    if (idBadge2) idBadge2.textContent = activeBatchData.id || '-';
+    document.getElementById('runMenuName').innerText = activeBatchData.productName || getActiveMenu(selectedMenuKey).name;
+    document.getElementById('runBatchInfo').innerText = `Target: ${currentTargetPcs} Pcs • Resep tersimpan di sistem`;
+  }
 }
 
 // --- Kitchen: Buka Toko (Open Day) ---
 async function handleBukaToko() {
-  const openTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
-
-  try {
-    const res = await fetch('/api/production/open-store', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operatorName: "Karyawan" })
-    });
-    if (res.ok) {
+  return withButtonLock('btnBukaToko', async () => {
+    try {
+      const res = await apiFetch('/api/production/open-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
+      });
       const json = await res.json();
-      if (json && json.openedAt) {
-        storeStatusData.openedAt = json.openedAt;
+      if (!res.ok || !json.success) {
+        showToast("Gagal Membuka Toko", json.message || "Terjadi kesalahan server.", "warning");
+        return;
       }
-      if (json && json.cycle) {
-        cycleData = json.cycle;
-      }
+
+      storeStatusData.isStoreOpened = true;
+      storeStatusData.openedAt = json.openedAt || getLiveTimeWib();
+      storeStatusData.openedBy = json.openedBy || currentUser?.name || "Karyawan";
+      storeStatusData.closeDayRecord = null;
+      if (json.cycle) cycleData = json.cycle;
+
+      await Promise.all([fetchInventorySummary(), fetchBatches(), fetchMasterData()]);
+      renderKitchenMenuCards();
+      renderKitchenStoreState();
+      renderKitchenStockStatus();
+      renderOwnerStoreStatus();
+      syncKitchenStageFromActiveBatch();
+      showToast("Toko & Dapur Dibuka", `Jam buka: ${storeStatusData.openedAt}. Selamat bekerja!`, "success");
+    } catch (err) {
+      showToast("Gagal Terhubung", "Tidak dapat menghubungi server saat membuka toko.", "warning");
     }
-  } catch (err) {
-    console.warn("Using offline fallback for open store:", err.message);
-  }
-
-  await fetchInventorySummary();
-  await fetchBatches();
-
-  storeStatusData.isStoreOpened = true;
-  storeStatusData.openedAt = openTime;
-  storeStatusData.closeDayRecord = null;
-  localStorage.setItem('jeol_store_opened', 'true');
-  localStorage.setItem('jeol_store_opened_at', openTime);
-  localStorage.removeItem('jeol_close_day_record');
-  localStorage.removeItem('jeol_store_closed_at');
-
-  renderKitchenStoreState();
-  renderKitchenStockStatus();
-  renderOwnerStoreStatus();
-  showToast("Toko & Dapur Resmi Dibuka!", `Jam buka: ${openTime}. Seluruh modul produksi telah aktif. Selamat bekerja!`, "success");
+  });
 }
 
 // --- Kitchen: Menu & Batch Selection ---
 function filterKitchenCategory(cat) {
+  selectedKitchenCategory = cat || 'all';
   ['all', 'pempek', 'batagor', 'cuko'].forEach(c => {
     const btn = document.getElementById('catBtn_' + c);
     if (!btn) return;
-    if (c === cat) {
-      btn.className = "cat-chip touch-target px-4 py-2 rounded-2xl text-xs font-bold border-2 border-[#3A86FF] bg-blue-50 text-[#0F2C59] transition flex items-center gap-1.5 shadow-2xs";
+    if (c === selectedKitchenCategory) {
+      btn.className = "cat-chip touch-target px-4 py-2 rounded-2xl text-xs font-bold border-2 border-[#B5212A] bg-rose-50 text-[#B5212A] transition flex items-center gap-1.5 shadow-2xs";
     } else {
-      btn.className = "cat-chip touch-target px-4 py-2 rounded-2xl text-xs font-bold border-2 border-slate-200 bg-white text-slate-600 hover:border-slate-300 transition flex items-center gap-1.5";
+      btn.className = "cat-chip touch-target px-4 py-2 rounded-2xl text-xs font-bold border-2 border-slate-200 bg-white text-slate-600 hover:border-rose-200 transition flex items-center gap-1.5";
     }
   });
 
-  const cards = document.querySelectorAll('.menu-card');
+  const cards = document.querySelectorAll('#menuCardsGrid .menu-card');
   cards.forEach(card => {
-    if (cat === 'all') {
-      card.classList.remove('hidden');
-    } else if (cat === 'pempek' && card.id.includes('pempek')) {
-      card.classList.remove('hidden');
-    } else if (cat === 'batagor' && card.id.includes('batagor')) {
+    const cardCat = card.getAttribute('data-category') || 'pempek';
+    if (selectedKitchenCategory === 'all' || cardCat === selectedKitchenCategory) {
       card.classList.remove('hidden');
     } else {
       card.classList.add('hidden');
@@ -830,19 +1316,27 @@ function filterKitchenCategory(cat) {
 }
 
 function selectMenuCard(key) {
+  const map = getAvailableMenusMap();
+  if (!map[key]) return;
   selectedMenuKey = key;
-  ['batagor', 'pempek_lenjer', 'pempek_crispy', 'pempek_adaan'].forEach(k => {
-    const card = document.getElementById('card_' + k);
+
+  document.querySelectorAll('#menuCardsGrid .menu-card').forEach(card => {
+    const k = card.getAttribute('data-key');
     const check = document.getElementById('check_' + k);
-    if (!card) return;
     if (k === key) {
-      card.className = "menu-card cursor-pointer touch-target p-4 rounded-2xl border-2 border-[#3A86FF] bg-blue-50/50 shadow-md transition flex items-center justify-between";
+      card.className = "card-lift menu-card cursor-pointer touch-target p-4 rounded-2xl border-2 border-[#B5212A] bg-rose-50/50 shadow-md transition flex items-center justify-between";
       if (check) check.classList.remove('hidden');
     } else {
-      card.className = "menu-card cursor-pointer touch-target p-4 rounded-2xl border-2 border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-xs flex items-center justify-between";
+      card.className = "card-lift menu-card cursor-pointer touch-target p-4 rounded-2xl border-2 border-slate-200 bg-white hover:border-rose-200 hover:shadow-xs transition flex items-center justify-between";
       if (check) check.classList.add('hidden');
     }
   });
+
+  const menu = getActiveMenu(key);
+  currentTargetPcs = Number(menu.perBatch) || 100;
+  const inp = document.getElementById('manualTargetInput');
+  if (inp) inp.value = currentTargetPcs;
+  updateTargetPresetButtons(currentTargetPcs);
 
   updateMenuSummary();
   renderIngredientsList();
@@ -858,7 +1352,7 @@ function handleManualTargetChange(val) {
 }
 
 function modifyManualTarget(delta) {
-  let target = (currentTargetPcs || 200) + delta;
+  let target = (currentTargetPcs || 100) + delta;
   if (target < 10) target = 10;
   const inp = document.getElementById('manualTargetInput');
   if (inp) inp.value = target;
@@ -876,15 +1370,15 @@ function updateTargetPresetButtons(val) {
     const btn = document.getElementById('targetPreset' + p);
     if (!btn) return;
     if (val === p) {
-      btn.className = "px-3 py-1.5 rounded-xl border-2 border-[#3A86FF] bg-blue-100 text-xs font-bold text-[#0F2C59] shadow-2xs";
+      btn.className = "px-3 py-1.5 rounded-xl border-2 border-[#B5212A] bg-rose-50 text-xs font-bold text-[#B5212A] shadow-2xs";
     } else {
-      btn.className = "px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:border-[#3A86FF]";
+      btn.className = "px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:border-[#B5212A]";
     }
   });
 }
 
 function setDirectBatch(num) {
-  const menu = LOCAL_MENU_DB[selectedMenuKey] || LOCAL_MENU_DB.batagor;
+  const menu = getActiveMenu(selectedMenuKey);
   const target = (menu.perBatch || 100) * num;
   setManualTargetPreset(target);
 }
@@ -894,8 +1388,8 @@ function modifyBatch(delta) {
 }
 
 function updateMenuSummary() {
-  const menu = LOCAL_MENU_DB[selectedMenuKey] || LOCAL_MENU_DB.batagor;
-  const target = currentTargetPcs || 200;
+  const menu = getActiveMenu(selectedMenuKey);
+  const target = currentTargetPcs || 100;
   const summaryBatch = document.getElementById('summaryBatchText');
   const summaryTarget = document.getElementById('summaryTargetOutputText');
 
@@ -908,32 +1402,32 @@ function renderIngredientsList() {
   if (!container) return;
   container.innerHTML = '';
 
-  const menu = LOCAL_MENU_DB[selectedMenuKey] || LOCAL_MENU_DB.batagor;
+  const menu = getActiveMenu(selectedMenuKey);
   const standardYield = menu.perBatch || 100;
-  const ratio = (currentTargetPcs || 200) / standardYield;
+  const ratio = (currentTargetPcs || standardYield) / standardYield;
 
-  menu.ingredients.forEach((ing, index) => {
+  (menu.ingredients || []).forEach((ing, index) => {
     const totalQty = (ing.qty * ratio).toFixed(2).replace(/\.00$/, '').replace(/(\.[1-9])0$/, '$1');
     const div = document.createElement('div');
     div.className = "flex items-center justify-between p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl hover:border-blue-300 transition";
     div.innerHTML = `
       <div class="flex items-center gap-2.5">
-        <span class="w-2.5 h-2.5 rounded-full bg-[#1E4E8C]"></span>
+        <span class="w-2.5 h-2.5 rounded-full bg-[#1E4E8C] shrink-0"></span>
         <div>
-          <span class="font-bold text-xs text-slate-800">${ing.name}</span>
-          <span class="text-[10px] text-slate-400 block">Standar formula: ${ing.qty} ${ing.unit} per ${standardYield} Pcs</span>
+          <span class="font-bold text-xs text-slate-800">${escHtml(ing.name)}</span>
+          <span class="text-[10px] text-slate-400 block">Takaran standar: ${ing.qty} ${escHtml(ing.unit)} per ${standardYield} Pcs</span>
         </div>
       </div>
       <div class="flex items-center gap-1.5 sm:gap-2">
         <span class="text-[11px] text-slate-500 font-semibold hidden sm:inline">Timbangan:</span>
-        <input type="number" step="0.01" min="0" 
-          id="ing_input_${index}" 
-          data-index="${index}" 
-          data-name="${ing.name}" 
-          data-unit="${ing.unit}" 
-          value="${totalQty}" 
+        <input type="number" step="0.01" min="0"
+          id="ing_input_${index}"
+          data-index="${index}"
+          data-name="${escHtml(ing.name)}"
+          data-unit="${escHtml(ing.unit)}"
+          value="${totalQty}"
           class="ingredient-qty-input w-20 sm:w-24 p-1.5 sm:p-2 text-right font-black text-xs sm:text-sm text-[#0F2C59] bg-white border-2 border-slate-200 focus:border-[#3A86FF] focus:bg-white rounded-xl shadow-inner transition outline-none" />
-        <span class="text-xs text-slate-600 font-bold w-6 sm:w-7 text-left">${ing.unit}</span>
+        <span class="text-xs text-slate-600 font-bold w-8 text-left">${escHtml(ing.unit)}</span>
       </div>
     `;
     container.appendChild(div);
@@ -941,13 +1435,13 @@ function renderIngredientsList() {
 }
 
 function getEditedIngredients() {
-  const menu = LOCAL_MENU_DB[selectedMenuKey] || LOCAL_MENU_DB.batagor;
+  const menu = getActiveMenu(selectedMenuKey);
   const inputs = document.querySelectorAll('#recipeIngredientCards .ingredient-qty-input');
   if (inputs.length > 0) {
     return Array.from(inputs).map(inp => {
       const idx = parseInt(inp.getAttribute('data-index'));
-      const originalIng = menu.ingredients[idx] || {};
-      const val = parseFloat(inp.value) || 0;
+      const originalIng = (menu.ingredients || [])[idx] || {};
+      const val = Math.max(0, parseFloat(inp.value) || 0);
       return {
         name: inp.getAttribute('data-name') || originalIng.name,
         qty: val,
@@ -956,8 +1450,8 @@ function getEditedIngredients() {
       };
     });
   }
-  const ratio = (currentTargetPcs || 200) / (menu.perBatch || 100);
-  return menu.ingredients.map(ing => ({
+  const ratio = (currentTargetPcs || 100) / (menu.perBatch || 100);
+  return (menu.ingredients || []).map(ing => ({
     name: ing.name,
     qty: parseFloat((ing.qty * ratio).toFixed(2)),
     unit: ing.unit,
@@ -967,123 +1461,154 @@ function getEditedIngredients() {
 
 // --- Kitchen: Production Stepper ---
 async function handleStartProduction() {
-  const menu = LOCAL_MENU_DB[selectedMenuKey] || LOCAL_MENU_DB.batagor;
-  const target = currentTargetPcs || 200;
-  const editedIngredients = getEditedIngredients();
+  if (!getStoreOpenedState()) {
+    showToast("Toko Belum Dibuka", "Silakan tekan tombol Buka Toko terlebih dahulu.", "warning");
+    return;
+  }
 
-  try {
-    const res = await fetch('/api/production/batch/start', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        productKey: selectedMenuKey, 
-        targetOutput: target,
-        ingredients: editedIngredients 
-      })
-    });
-    if (res.ok) {
+  return withButtonLock('btnStartProduction', async () => {
+    const target = Math.max(1, parseInt(currentTargetPcs) || 100);
+    const editedIngredients = getEditedIngredients();
+
+    try {
+      const res = await apiFetch('/api/production/batch/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productKey: selectedMenuKey,
+          targetOutput: target,
+          ingredients: editedIngredients
+        })
+      });
       const json = await res.json();
+      if (!res.ok || !json.success || !json.batch) {
+        showToast("Gagal Mulai Masak", json.message || "Periksa kembali data batch.", "warning");
+        return;
+      }
       activeBatchData = json.batch;
+      renderKitchenStoreState();
+      syncKitchenStageFromActiveBatch();
+    } catch (err) {
+      showToast("Koneksi Gagal", "Tidak dapat menghubungi server untuk memulai masak.", "warning");
     }
-  } catch (err) {}
-
-  document.getElementById('stageSelectMenu').classList.add('hidden');
-  document.getElementById('stageRunning').classList.remove('hidden');
-
-  document.getElementById('kStepperStageText').innerText = "Tahap 2: Proses Masak Berjalan";
-  document.getElementById('barStage2').className = "h-2 rounded-full bg-[#3A86FF] transition-all";
-
-  document.getElementById('runMenuName').innerText = menu.name;
-  document.getElementById('runBatchInfo').innerText = `Target: ${target} Pcs • Takaran telah disesuaikan`;
+  });
 }
 
 function handleFinishCooking() {
   document.getElementById('stageRunning').classList.add('hidden');
   document.getElementById('stageFinish').classList.remove('hidden');
 
-  document.getElementById('kStepperStageText').innerText = "Tahap 3: Cek Hasil & Yield RAG";
-  document.getElementById('barStage3').className = "h-2 rounded-full bg-[#3A86FF] transition-all";
+  document.getElementById('kStepperStageText').innerText = "Tahap 3: Catat Hasil & Gagal";
+  document.getElementById('barStage3').className = "h-2.5 rounded-full bg-[#3A86FF] transition-all";
 
-  const target = currentTargetPcs || 200;
+  const idBadge3 = document.getElementById('stage3BatchIdBadge');
+  if (idBadge3) idBadge3.textContent = activeBatchData?.id || '-';
+
+  const target = Number(activeBatchData?.targetOutput || currentTargetPcs) || 100;
+  currentTargetPcs = target;
   const targetEl = document.getElementById('stage3TargetText');
   if (targetEl) targetEl.innerText = `${target} Pcs`;
 
   const actualInp = document.getElementById('actualOutputInput');
-  if (actualInp) actualInp.value = Math.max(1, Math.round(target * 0.95));
+  if (actualInp) actualInp.value = target;
+  const rejectInp = document.getElementById('rejectOutputInput');
+  if (rejectInp) rejectInp.value = 0;
 
+  resetStage3ReasonPills();
   handleActualInputChange();
 }
 
 function handleActualInputChange() {
-  const target = currentTargetPcs || 200;
-  const actual = parseInt(document.getElementById('actualOutputInput').value) || 0;
+  const target = Math.max(1, Number(activeBatchData?.targetOutput || currentTargetPcs) || 100);
+  const actual = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value) || 0);
+  const reject = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value) || 0);
   const yieldPct = ((actual / target) * 100).toFixed(1);
   const diff = actual - target;
 
   const badge = document.getElementById('yieldResultBadge');
   const diffText = document.getElementById('yieldDiffText');
   const box = document.getElementById('yieldResultContainer');
+  if (!badge || !diffText || !box) return;
 
-  if (yieldPct >= 90.0) {
-    badge.innerText = `${yieldPct}% (Hijau - Optimal)`;
+  if (Number(yieldPct) >= 90.0) {
+    badge.innerText = `${yieldPct}% (Bagus)`;
     badge.className = "px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800";
-    box.className = "p-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 flex items-center justify-between";
-  } else if (yieldPct >= 80.0) {
-    badge.innerText = `${yieldPct}% (Kuning - Peringatan)`;
+    box.className = "p-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 flex items-center justify-between gap-3";
+  } else if (Number(yieldPct) >= 80.0) {
+    badge.innerText = `${yieldPct}% (Perlu Cek)`;
     badge.className = "px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-800";
-    box.className = "p-4 rounded-2xl border-2 border-amber-200 bg-amber-50/50 flex items-center justify-between";
+    box.className = "p-4 rounded-2xl border-2 border-amber-200 bg-amber-50/50 flex items-center justify-between gap-3";
   } else {
-    badge.innerText = `${yieldPct}% (Merah - Anomali)`;
-    badge.className = "px-3 py-1 rounded-full text-xs font-black bg-red-100 text-red-800";
-    box.className = "p-4 rounded-2xl border-2 border-red-200 bg-red-50/50 flex items-center justify-between";
+    badge.innerText = `${yieldPct}% (Bermasalah)`;
+    badge.className = "px-3 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800";
+    box.className = "p-4 rounded-2xl border-2 border-rose-200 bg-rose-50/50 flex items-center justify-between gap-3";
   }
 
-  diffText.innerText = `${diff > 0 ? '+' : ''}${diff} Pcs`;
-  diffText.className = diff < 0 ? "font-bold text-red-600 text-xs mt-1" : "font-bold text-emerald-600 text-xs mt-1";
+  diffText.innerText = `${diff > 0 ? '+' : ''}${diff} Pcs vs target • Gagal: ${reject} Pcs`;
+  diffText.className = (diff < 0 || reject > 0) ? "font-bold text-rose-600 text-xs mt-1" : "font-bold text-emerald-700 text-xs mt-1";
 }
 
 function toggleReasonPill(btn, text) {
   if (selectedReasons.includes(text)) {
     selectedReasons = selectedReasons.filter(r => r !== text);
     btn.className = "reason-pill touch-target px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 bg-white text-slate-600 hover:border-slate-300 transition";
-    btn.innerHTML = `<span>${text}</span>`;
+    btn.innerHTML = `<span>${escHtml(text)}</span>`;
   } else {
     selectedReasons.push(text);
     btn.className = "reason-pill touch-target px-3.5 py-2 rounded-xl text-xs font-bold border border-amber-300 bg-amber-100 text-amber-900 transition";
-    btn.innerHTML = `<span>✓ ${text}</span>`;
+    btn.innerHTML = `<span>✓ ${escHtml(text)}</span>`;
   }
 }
 
 async function handleSaveYieldToAllocate() {
-  const actual = parseInt(document.getElementById('actualOutputInput').value) || 0;
-  const reasonCode = selectedReasons.join(", ") || "Normal";
-  const customNote = document.getElementById('customReasonInput')?.value || "";
+  const actual = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value) || 0);
+  const reject = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value) || 0);
+  if (actual === 0 && reject === 0) {
+    showToast("Hasil Belum Diisi", "Masukkan jumlah hasil bagus atau jumlah produk gagal.", "warning");
+    return;
+  }
 
-  try {
-    await fetch('/api/production/batch/finish', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actualOutput: actual, reasonCode, customNote })
-    });
-  } catch (err) {}
+  return withButtonLock('btnSaveYieldToAllocate', async () => {
+    const reasonCode = selectedReasons.join(", ") || (reject > 0 ? "Ada produk tidak lolos" : "Normal");
+    const customNote = document.getElementById('customReasonInput')?.value || "";
 
-  document.getElementById('stageFinish').classList.add('hidden');
-  document.getElementById('stageAllocate').classList.remove('hidden');
+    try {
+      const res = await apiFetch('/api/production/batch/finish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actualOutput: actual, rejectQty: reject, reasonCode, customNote })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showToast("Gagal Menyimpan Hasil", json.message || "Coba periksa kembali input Anda.", "warning");
+        return;
+      }
+      activeBatchData = json.batch;
+    } catch (err) {
+      showToast("Koneksi Gagal", "Tidak dapat terhubung ke server.", "warning");
+      return;
+    }
 
-  document.getElementById('allocTargetNumber').innerText = actual;
-  document.getElementById('allocFreezerVal').value = Math.max(0, actual - 50);
-  document.getElementById('allocOutletVal').value = Math.min(50, actual);
+    document.getElementById('stageFinish').classList.add('hidden');
+    document.getElementById('stageAllocate').classList.remove('hidden');
 
-  document.getElementById('kStepperStageText').innerText = "Tahap 4: Simpan ke Freezer & Kedai";
-  document.getElementById('barStage4').className = "h-2 rounded-full bg-emerald-500 transition-all";
+    const defaultKedai = Math.min(actual, Math.round(actual * 0.3));
+    const defaultFreezer = actual - defaultKedai;
+    document.getElementById('allocTargetNumber').innerText = actual;
+    document.getElementById('allocFreezerVal').value = defaultFreezer;
+    document.getElementById('allocOutletVal').value = defaultKedai;
 
-  checkAllocBalance();
+    document.getElementById('kStepperStageText').innerText = "Tahap 4: Simpan ke Freezer & Kedai";
+    document.getElementById('barStage4').className = "h-2.5 rounded-full bg-emerald-500 transition-all";
+
+    checkAllocBalance();
+  });
 }
 
 function checkAllocBalance() {
   const avail = parseInt(document.getElementById('allocTargetNumber').innerText) || 0;
-  const f = parseInt(document.getElementById('allocFreezerVal').value) || 0;
-  const o = parseInt(document.getElementById('allocOutletVal').value) || 0;
+  const f = Math.max(0, parseInt(document.getElementById('allocFreezerVal').value) || 0);
+  const o = Math.max(0, parseInt(document.getElementById('allocOutletVal').value) || 0);
   const total = f + o;
 
   document.getElementById('allocSumNumber').innerText = `${total} Pcs`;
@@ -1098,69 +1623,63 @@ function checkAllocBalance() {
 }
 
 async function commitCurrentAllocation() {
-  const f = parseInt(document.getElementById('allocFreezerVal').value) || 0;
-  const o = parseInt(document.getElementById('allocOutletVal').value) || 0;
+  const avail = parseInt(document.getElementById('allocTargetNumber')?.innerText) || 0;
+  const f = Math.max(0, parseInt(document.getElementById('allocFreezerVal')?.value) || 0);
+  const o = Math.max(0, parseInt(document.getElementById('allocOutletVal')?.value) || 0);
+
+  if (f + o !== avail) {
+    showToast("Jumlah Belum Cocok", `Total simpan ke Freezer + Kedai (${f + o} Pcs) harus sama dengan ${avail} Pcs.`, "warning");
+    return false;
+  }
 
   try {
-    const res = await fetch('/api/production/batch/allocate', {
+    const res = await apiFetch('/api/production/batch/allocate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ toFreezer: f, toKedai: o })
     });
-    if (res.ok) {
-      const json = await res.json();
-      if (json && json.batch) {
-        if (!batchesData.some(b => b.id === json.batch.id)) {
-          batchesData.unshift({
-            id: json.batch.id,
-            time: json.batch.startedAt || new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB",
-            product: json.batch.productName,
-            usedBahan: (json.batch.requiredIngredients || []).map(i => `${i.qty} ${i.unit} ${i.name}`).join(", "),
-            target: json.batch.targetOutput,
-            actual: json.batch.actual,
-            yield: json.batch.yield,
-            reason: json.batch.reason,
-            status: json.batch.ragStatus
-          });
-        }
-      }
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast("Gagal Menyimpan Stok", json.message || "Jumlah alokasi belum sesuai.", "warning");
+      return false;
     }
-  } catch (err) {
-    console.warn("Using local allocation fallback:", err.message);
-  }
 
-  await fetchBatches();
-  await fetchInventorySummary();
-  renderKitchenStockStatus();
-  renderOwnerBatchTable();
-  renderOwnerKpiCards();
-  renderOwnerInventoryTable();
-  updateCycleDOM();
-  return true;
+    activeBatchData = null;
+    await Promise.all([
+      fetchBatches(),
+      fetchInventorySummary(),
+      fetchMasterData(),
+      fetchStoreStatus()
+    ]);
+    renderKitchenStoreState();
+    renderKitchenStockStatus();
+    renderOwnerBatchTable();
+    renderOwnerKpiCards();
+    renderOwnerInventoryTable();
+    updateCycleDOM();
+    return true;
+  } catch (err) {
+    showToast("Koneksi Gagal", "Tidak dapat menyimpan stok ke server.", "warning");
+    return false;
+  }
 }
 
 async function handleSaveAndFinishBatch() {
-  await commitCurrentAllocation();
-  showToast("✓ Batch Berhasil Disimpan!", "Stok produk telah bertambah & siap untuk membuat batch berikutnya.", "success");
+  return withButtonLock('btnSaveAndFinishBatch', async () => {
+    const ok = await commitCurrentAllocation();
+    if (!ok) return;
 
-  document.getElementById('stageAllocate').classList.add('hidden');
-  document.getElementById('stageFinish').classList.add('hidden');
-  document.getElementById('stageRunning').classList.add('hidden');
-  document.getElementById('stageSelectMenu').classList.remove('hidden');
+    showToast("Batch Selesai Disimpan", "Stok Freezer & Kedai bertambah. Siap untuk batch berikutnya.", "success");
 
-  document.getElementById('kStepperStageText').innerText = "Tahap 1: Target Produksi (Batch Baru)";
-  document.getElementById('barStage2').className = "h-2 rounded-full bg-slate-200 transition-all";
-  document.getElementById('barStage3').className = "h-2 rounded-full bg-slate-200 transition-all";
-  document.getElementById('barStage4').className = "h-2 rounded-full bg-slate-200 transition-all";
+    resetKitchenStageUiToStep1();
+    updateMenuSummary();
+    renderIngredientsList();
 
-  // Re-render ingredients & summary for new batch
-  updateMenuSummary();
-  renderIngredientsList();
-
-  const workbench = document.getElementById('kitchenWorkbench');
-  if (workbench) {
-    workbench.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
+    const workbench = document.getElementById('kitchenWorkbench');
+    if (workbench) {
+      workbench.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
 }
 
 async function handleLoopNextBatch() {
@@ -1168,15 +1687,18 @@ async function handleLoopNextBatch() {
 }
 
 async function handleCloseStoreFromAllocate() {
-  await commitCurrentAllocation();
-  openCloseDayModal();
+  return withButtonLock('btnCloseStoreAllocate', async () => {
+    const ok = await commitCurrentAllocation();
+    if (!ok) return;
+    openCloseDayModal();
+  });
 }
 
 // --- Close Day Modal ---
 function openCloseDayModal() {
-  const stageAlloc = document.getElementById('stageAllocate');
-  if (stageAlloc && !stageAlloc.classList.contains('hidden')) {
-    commitCurrentAllocation();
+  if (activeBatchData) {
+    showToast("Masak Belum Selesai", "Selesaikan dan simpan batch yang sedang aktif terlebih dahulu sebelum menutup toko.", "warning");
+    return;
   }
 
   const modal = document.getElementById('modalCloseDay');
@@ -1188,142 +1710,112 @@ function openCloseDayModal() {
   const expectedEl = document.getElementById('closeModalExpectedStock');
   const kedaiInput = document.getElementById('closeCountKedai');
   const freezerInput = document.getElementById('closeCountFreezer');
+  const notesInput = document.getElementById('closeDayNotesInput');
 
-  const totalMasak = cycleData.masukProduksi !== undefined ? Number(cycleData.masukProduksi) : 640;
-  const batchCount = totalMasak === 0 ? 0 : (batchesData.length || 0);
-  const keluarJual = cycleData.keluarPenjualanRandu || 0;
-  const keluarSampel = cycleData.keluarSampel || 0;
+  const totalMasak = Number(cycleData.masukProduksi) || 0;
+  const todayBatches = getFilteredBatches('today');
+  const batchCount = todayBatches.length;
+  const keluarJual = Number(cycleData.keluarPenjualanRandu) || 0;
+  const keluarSampel = Number(cycleData.keluarSampel) || 0;
   const totalKeluar = keluarJual + keluarSampel;
-  const expectedStock = cycleData.sisaAkhirBuku !== undefined ? Number(cycleData.sisaAkhirBuku) : (cycleData.stokAwal + totalMasak - totalKeluar);
+  const expectedStock = cycleData.sisaAkhirBuku !== undefined
+    ? Number(cycleData.sisaAkhirBuku)
+    : ((Number(cycleData.stokAwal) || 0) + totalMasak - totalKeluar);
 
-  if (masakEl) {
-    masakEl.textContent = `${totalMasak} Pcs (${batchCount} Batch)`;
-  }
+  if (masakEl) masakEl.textContent = `${totalMasak} Pcs (${batchCount} Batch)`;
   if (keluarEl) {
-    if (keluarJual > 0) {
-      keluarEl.textContent = `${totalKeluar} Pcs (Jual + Sampel)`;
-    } else if (keluarSampel > 0) {
-      keluarEl.textContent = `${totalKeluar} Pcs (${keluarSampel} Sampel, Menunggu Randu)`;
+    if (keluarJual > 0 || keluarSampel > 0) {
+      keluarEl.textContent = `${totalKeluar} Pcs (${keluarJual} Jual, ${keluarSampel} Lain)`;
     } else {
-      keluarEl.textContent = `0 Pcs (Menunggu Import Randu)`;
+      keluarEl.textContent = `0 Pcs (Belum ada import penjualan)`;
     }
   }
-  if (expectedEl) {
-    expectedEl.textContent = `${expectedStock} Pcs`;
-  }
-  if (kedaiInput && (!kedaiInput.value || kedaiInput.value === '0')) {
-    kedaiInput.value = cycleData.sisaFisikKedai || 65;
-  }
-  if (freezerInput && (!freezerInput.value || freezerInput.value === '0')) {
-    freezerInput.value = cycleData.sisaFisikFreezer || 290;
-  }
+  if (expectedEl) expectedEl.textContent = `${expectedStock} Pcs`;
+
+  if (kedaiInput) kedaiInput.value = Number(cycleData.sisaFisikKedai) || 0;
+  if (freezerInput) freezerInput.value = Number(cycleData.sisaFisikFreezer) || 0;
+  if (notesInput) notesInput.value = '';
 
   calculateCloseDifference();
 }
+
 function closeCloseDayModal() {
   document.getElementById('modalCloseDay').classList.add('hidden');
 }
+
 function calculateCloseDifference() {
-  const k = parseInt(document.getElementById('closeCountKedai').value) || 0;
-  const f = parseInt(document.getElementById('closeCountFreezer').value) || 0;
+  const k = Math.max(0, parseInt(document.getElementById('closeCountKedai')?.value) || 0);
+  const f = Math.max(0, parseInt(document.getElementById('closeCountFreezer')?.value) || 0);
   const total = k + f;
-  const keluarJual = cycleData.keluarPenjualanRandu || 0;
-  const expected = cycleData.sisaAkhirBuku || 355;
+  const keluarJual = Number(cycleData.keluarPenjualanRandu) || 0;
+  const expected = Number(cycleData.sisaAkhirBuku) || 0;
   const badge = document.getElementById('closeDiffBadge');
   if (!badge) return;
 
   if (total === expected) {
     badge.className = "p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-[11px] font-bold flex items-center justify-between";
-    badge.innerHTML = `<span>Total Fisik Terhitung: ${total} Pcs</span><span>✓ Cocok Sempurna (Selisih 0 Pcs)</span>`;
+    badge.innerHTML = `<span>Total Hitung Fisik: ${total} Pcs</span><span>✓ Cocok (Selisih 0 Pcs)</span>`;
   } else {
     const diff = total - expected;
-    if (keluarJual === 0) {
+    if (keluarJual === 0 && total > 0) {
       badge.className = "p-2.5 bg-blue-50 border border-blue-200 rounded-xl text-blue-800 text-[11px] font-bold flex items-center justify-between";
-      badge.innerHTML = `<span>Total Fisik: ${total} Pcs</span><span>💡 Menunggu Import Randu (Fisik Tersimpan)</span>`;
+      badge.innerHTML = `<span>Total Hitung Fisik: ${total} Pcs</span><span>Menunggu Import Penjualan</span>`;
     } else {
       badge.className = "p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-[11px] font-bold flex items-center justify-between";
-      badge.innerHTML = `<span>Total Fisik: ${total} Pcs</span><span>⚠️ Selisih ${diff > 0 ? '+' : ''}${diff} Pcs</span>`;
+      badge.innerHTML = `<span>Total Hitung Fisik: ${total} Pcs</span><span>Selisih ${diff > 0 ? '+' : ''}${diff} Pcs</span>`;
     }
   }
 }
 
 async function submitCloseDay() {
-  const k = parseInt(document.getElementById('closeCountKedai').value) || 65;
-  const f = parseInt(document.getElementById('closeCountFreezer').value) || 290;
-  const closeTime = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) + " WIB";
+  const k = Math.max(0, parseInt(document.getElementById('closeCountKedai')?.value) || 0);
+  const f = Math.max(0, parseInt(document.getElementById('closeCountFreezer')?.value) || 0);
+  const notes = (document.getElementById('closeDayNotesInput')?.value || '').trim();
 
-  try {
-    const res = await fetch('/api/production/close-store', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kedaiCount: k, freezerCount: f })
-    });
-    if (res.ok) {
+  const confirmed = await showConfirmModal(
+    'Tutup Shift & Keluar?',
+    `Sisa Kedai: ${k} Pcs, Sisa Freezer: ${f} Pcs (Total ${k + f} Pcs). Setelah shift ditutup, Anda akan keluar otomatis ke layar PIN.`,
+    'Ya, Tutup Toko'
+  );
+  if (!confirmed) return;
+
+  return withButtonLock('btnSubmitCloseDay', async () => {
+    try {
+      const res = await apiFetch('/api/production/close-store', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kedaiCount: k, freezerCount: f, notes })
+      });
       const json = await res.json();
-      if (json && json.record) {
-        storeStatusData.closeDayRecord = json.record;
-        storeStatusData.closedAt = json.record.closedAt;
+      if (!res.ok || !json.success) {
+        showToast("Gagal Menutup Toko", json.message || "Terjadi kesalahan.", "warning");
+        return;
       }
-      if (json && json.cycle) {
-        cycleData = json.cycle;
-      }
+
+      storeStatusData.isStoreOpened = false;
+      storeStatusData.closeDayRecord = json.record || null;
+      storeStatusData.closedAt = json.record?.closedAt || getLiveTimeWib();
+      if (json.cycle) cycleData = json.cycle;
+
+      updateCycleDOM();
+      renderKitchenStoreState();
+      renderKitchenStockStatus();
+      renderOwnerStoreStatus();
+      closeCloseDayModal();
+
+      showToast("Shift Ditutup", "Data hitungan akhir tersimpan. Mengarahkan ke layar PIN...", "info");
+      setTimeout(() => {
+        logout(true);
+      }, 900);
+    } catch (err) {
+      showToast("Koneksi Gagal", "Tidak dapat menghubungi server saat menutup toko.", "warning");
     }
-  } catch (err) {
-    console.warn("Using offline fallback for close store:", err.message);
-  }
-
-  // Update in-memory & local storage state
-  storeStatusData.isStoreOpened = false;
-  storeStatusData.closedAt = closeTime;
-  if (!storeStatusData.closeDayRecord) {
-    const totalPhysical = k + f;
-    const diff = totalPhysical - (cycleData.sisaAkhirBuku || 355);
-    storeStatusData.closeDayRecord = {
-      closedAt: closeTime,
-      date: cycleData.date || "28 Okt 2026",
-      expectedStock: cycleData.sisaAkhirBuku || 355,
-      physicalKedai: k,
-      physicalFreezer: f,
-      totalPhysical: totalPhysical,
-      difference: diff,
-      status: diff === 0 ? "COCOK_SEMPURNA" : "ADA_SELISIH",
-      checklistGas: true,
-      checklistFreezer: true,
-      notes: "Operasional selesai, kondisi dapur bersih."
-    };
-  }
-
-  localStorage.setItem('jeol_store_opened', 'false');
-  localStorage.removeItem('jeol_store_opened_at');
-  localStorage.setItem('jeol_store_closed_at', closeTime);
-  localStorage.setItem('jeol_close_day_record', JSON.stringify(storeStatusData.closeDayRecord));
-
-  cycleData.sisaFisikKedai = k;
-  cycleData.sisaFisikFreezer = f;
-  cycleData.totalFisikHitung = k + f;
-  cycleData.selisih = (k + f) - (cycleData.sisaAkhirBuku || 355);
-
-  updateCycleDOM();
-  renderKitchenStoreState();
-  renderKitchenStockStatus();
-  renderOwnerStoreStatus();
-
-  closeCloseDayModal();
-  showToast("Shift Ditutup & Direkonsiliasi", "Seluruh data persediaan hari ini telah tersimpan dan siap dipantau Owner. Kembali ke login...", "info");
-
-  // Otomatis kembali ke layar Login PIN (Decision 5 Opsi A)
-  setTimeout(() => {
-    logout();
-  }, 1200);
+  });
 }
 
 // --- Import Randu Modal & CSV Processing ---
-let currentRanduImportItems = [
-  { key: "batagor", name: "Batagor Super", qty: 140, omzet: 1680000, icon: "🥟" },
-  { key: "pempek_lenjer", name: "Pempek Lenjer", qty: 90, omzet: 990000, icon: "🥖" },
-  { key: "pempek_crispy", name: "Pempek Crispy", qty: 130, omzet: 1300000, icon: "✨" },
-  { key: "pempek_adaan", name: "Pempek Adaan", qty: 120, omzet: 1320000, icon: "🧆" }
-];
+let currentRanduImportItems = [];
+let randuSelectedFile = null;
 
 function openImportRanduModal() {
   const modal = document.getElementById('modalImportRandu');
@@ -1340,32 +1832,24 @@ function closeImportRanduModal() {
 
 function triggerRanduFileInput() {
   const input = document.getElementById('randuFileInput');
-  if (input) {
-    input.click();
-  }
+  if (input) input.click();
 }
 
 function resetRanduFileInput() {
   const input = document.getElementById('randuFileInput');
   if (input) input.value = '';
+  randuSelectedFile = null;
 
   const badge = document.getElementById('randuSelectedFileBadge');
   if (badge) badge.classList.add('hidden');
 
-  currentRanduImportItems = [
-    { key: "batagor", name: "Batagor Super", qty: 140, omzet: 1680000, icon: "🥟" },
-    { key: "pempek_lenjer", name: "Pempek Lenjer", qty: 90, omzet: 990000, icon: "🥖" },
-    { key: "pempek_crispy", name: "Pempek Crispy", qty: 130, omzet: 1300000, icon: "✨" },
-    { key: "pempek_adaan", name: "Pempek Adaan", qty: 120, omzet: 1320000, icon: "🧆" }
-  ];
+  currentRanduImportItems = [];
   renderRanduPreview(currentRanduImportItems);
 }
 
 function handleRanduFileSelect(event) {
   const file = event.target.files && event.target.files[0];
-  if (file) {
-    parseAndProcessRanduFile(file);
-  }
+  if (file) parseAndProcessRanduFile(file);
 }
 
 function handleRanduFileDrop(event) {
@@ -1376,6 +1860,7 @@ function handleRanduFileDrop(event) {
 }
 
 function parseAndProcessRanduFile(file) {
+  randuSelectedFile = file;
   const badge = document.getElementById('randuSelectedFileBadge');
   const nameEl = document.getElementById('randuFileNameText');
   const sizeEl = document.getElementById('randuFileSizeText');
@@ -1389,18 +1874,17 @@ function parseAndProcessRanduFile(file) {
 
   const reader = new FileReader();
   reader.onload = function(e) {
-    const text = e.target.result;
-    parseRanduCsvContent(text, file.name);
+    parseRanduCsvContent(e.target.result, file.name);
   };
   reader.onerror = function() {
-    showToast("Gagal Membaca File", "Berkas CSV tidak dapat dibaca oleh peramban.", "warning");
+    showToast("Gagal Membaca Berkas", "File CSV tidak dapat dibaca oleh browser.", "warning");
   };
   reader.readAsText(file);
 }
 
 function parseRanduCsvContent(csvText, filename) {
   if (!csvText || !csvText.trim()) {
-    showToast("Berkas Kosong", "Berkas CSV tidak memiliki baris data penjualan.", "warning");
+    showToast("Berkas Kosong", "Berkas CSV tidak berisi data penjualan.", "warning");
     return;
   }
 
@@ -1415,17 +1899,8 @@ function parseRanduCsvContent(csvText, filename) {
     if (lower.includes('lenjer')) return '🥖';
     if (lower.includes('crispy')) return '✨';
     if (lower.includes('adaan')) return '🧆';
-    if (lower.includes('kapal')) return '⚓';
-    if (lower.includes('kulit')) return '🍘';
     return '🍱';
   }
-
-  const defaultPrices = {
-    batagor: 12000,
-    pempek_lenjer: 11000,
-    pempek_crispy: 10000,
-    pempek_adaan: 11000
-  };
 
   const headerLine = lines[0];
   let delimiter = ',';
@@ -1438,21 +1913,27 @@ function parseRanduCsvContent(csvText, filename) {
   dataRows.forEach(row => {
     const cols = row.split(delimiter).map(c => c.replace(/^["']|["']$/g, '').trim());
     if (cols.length >= 2) {
-      let name = cols[0];
-      let qty = parseInt(cols[1].replace(/[^0-9]/g, '')) || 0;
+      const name = cols[0];
+      const qty = parseInt(cols[1].replace(/[^0-9]/g, '')) || 0;
       let omzet = 0;
       if (cols.length >= 3) {
         omzet = parseInt(cols[2].replace(/[^0-9]/g, '')) || 0;
       }
 
       if (name && qty > 0) {
-        let key = name.toLowerCase().replace(/\s+/g, '_');
+        const lower = name.toLowerCase();
+        let matchedKey = name.toLowerCase().replace(/\s+/g, '_');
+        Object.values(recipesData || {}).forEach(r => {
+          if (lower === r.name.toLowerCase() || lower.includes(r.key) || r.name.toLowerCase().includes(lower)) {
+            matchedKey = r.key;
+          }
+        });
         if (!omzet) {
-          const unitPrice = defaultPrices[key] || 11000;
+          const unitPrice = Number(recipesData?.[matchedKey]?.sellingPrice) || 11000;
           omzet = qty * unitPrice;
         }
         parsedItems.push({
-          key,
+          key: matchedKey,
           name,
           qty,
           omzet,
@@ -1465,69 +1946,44 @@ function parseRanduCsvContent(csvText, filename) {
   if (parsedItems.length > 0) {
     currentRanduImportItems = parsedItems;
     renderRanduPreview(currentRanduImportItems);
-    showToast("Berkas CSV Terbaca", `${parsedItems.length} menu berhasil dimuat dari ${filename}!`, "success");
+    showToast("Berkas CSV Terbaca", `${parsedItems.length} menu berhasil dimuat dari ${filename}.`, "success");
   } else {
-    renderRanduPreview(currentRanduImportItems);
-    showToast("Format Terdeteksi", `Data ${filename} telah disesuaikan ke format neraca Randu POS.`, "success");
+    currentRanduImportItems = [];
+    renderRanduPreview([]);
+    showToast("Format CSV Tidak Dikenali", "Pastikan kolom minimal berisi: Nama Menu, Jumlah Terjual.", "warning");
   }
-}
-
-function loadSampleRanduData() {
-  const badge = document.getElementById('randuSelectedFileBadge');
-  const nameEl = document.getElementById('randuFileNameText');
-  const sizeEl = document.getElementById('randuFileSizeText');
-
-  if (badge && nameEl && sizeEl) {
-    const dateCompact = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }).replace(/\s+/g, '');
-    nameEl.textContent = `Randu_Sales_${dateCompact}.csv (Demo Otomatis)`;
-    sizeEl.textContent = "(1.4 KB)";
-    badge.classList.remove('hidden');
-  }
-
-  currentRanduImportItems = [
-    { key: "batagor", name: "Batagor Super", qty: 140, omzet: 1680000, icon: "🥟" },
-    { key: "pempek_lenjer", name: "Pempek Lenjer", qty: 90, omzet: 990000, icon: "🥖" },
-    { key: "pempek_crispy", name: "Pempek Crispy", qty: 130, omzet: 1300000, icon: "✨" },
-    { key: "pempek_adaan", name: "Pempek Adaan", qty: 120, omzet: 1320000, icon: "🧆" }
-  ];
-
-  renderRanduPreview(currentRanduImportItems);
-  showToast("Demo Randu POS Dimuat", "480 Pcs penjualan (Rp 2.880.000) siap disinkronkan.", "success");
 }
 
 function renderRanduPreview(items) {
   const listEl = document.getElementById('randuPreviewList');
   const countBadge = document.getElementById('randuMenuCountBadge');
   const totalText = document.getElementById('randuTotalReductionText');
-
   if (!listEl) return;
 
-  const validItems = (items && items.length) ? items : [
-    { key: "batagor", name: "Batagor Super", qty: 140, omzet: 1680000, icon: "🥟" },
-    { key: "pempek_lenjer", name: "Pempek Lenjer", qty: 90, omzet: 990000, icon: "🥖" },
-    { key: "pempek_crispy", name: "Pempek Crispy", qty: 130, omzet: 1300000, icon: "✨" },
-    { key: "pempek_adaan", name: "Pempek Adaan", qty: 120, omzet: 1320000, icon: "🧆" }
-  ];
+  const validItems = Array.isArray(items) ? items : [];
+  if (validItems.length === 0) {
+    listEl.innerHTML = `<div class="text-slate-400 text-center py-2">Pilih berkas CSV penjualan di atas untuk melihat rinciannya.</div>`;
+    if (countBadge) countBadge.textContent = "Belum ada file dipilih";
+    if (totalText) totalText.textContent = "0 Pcs";
+    return;
+  }
 
   let totalQty = 0;
   let totalOmzet = 0;
 
   listEl.innerHTML = validItems.map(item => {
-    totalQty += item.qty;
-    totalOmzet += item.omzet;
-    const formattedOmzet = "Rp " + item.omzet.toLocaleString("id-ID");
+    totalQty += Number(item.qty) || 0;
+    totalOmzet += Number(item.omzet) || 0;
+    const formattedOmzet = "Rp " + (Number(item.omzet) || 0).toLocaleString("id-ID");
     return `
-      <div class="flex justify-between items-center py-0.5">
-        <span>${item.icon || '🍱'} ${item.name}:</span>
-        <span class="font-bold text-rose-600">${item.qty} Pcs (${formattedOmzet})</span>
+      <div class="flex justify-between items-center py-0.5 text-slate-700">
+        <span>${escHtml(item.icon || '🍱')} ${escHtml(item.name)}:</span>
+        <span class="font-bold text-rose-600">${Number(item.qty) || 0} Pcs (${formattedOmzet})</span>
       </div>
     `;
   }).join('');
 
-  if (countBadge) {
-    countBadge.textContent = `${validItems.length} Menu Terdeteksi`;
-  }
-
+  if (countBadge) countBadge.textContent = `${validItems.length} Menu Terbaca`;
   if (totalText) {
     const formattedTotalOmzet = "Rp " + totalOmzet.toLocaleString("id-ID");
     totalText.textContent = `-${totalQty} Pcs (${formattedTotalOmzet})`;
@@ -1535,60 +1991,102 @@ function renderRanduPreview(items) {
 }
 
 async function processImportRandu() {
-  const totalQty = currentRanduImportItems.reduce((sum, item) => sum + item.qty, 0);
-  const totalOmzet = currentRanduImportItems.reduce((sum, item) => sum + item.omzet, 0);
-
-  try {
-    const res = await fetch('/api/inventory/import-randu', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: currentRanduImportItems })
-    });
-    if (res.ok) {
-      const json = await res.json();
-      if (json.newCycle) {
-        cycleData = json.newCycle;
-        updateCycleDOM();
-      }
-    } else {
-      // Local fallback for standalone file:/// mode
-      cycleData.keluarPenjualanRandu = totalQty;
-      cycleData.sisaAkhirBuku = cycleData.stokAwal + cycleData.masukProduksi - cycleData.keluarPenjualanRandu - cycleData.keluarSampel;
-      updateCycleDOM();
-    }
-  } catch (err) {
-    // Local fallback for offline mode
-    cycleData.keluarPenjualanRandu = totalQty;
-    cycleData.sisaAkhirBuku = cycleData.stokAwal + cycleData.masukProduksi - cycleData.keluarPenjualanRandu - cycleData.keluarSampel;
-    updateCycleDOM();
+  if (!currentRanduImportItems || currentRanduImportItems.length === 0) {
+    showToast("Belum Ada Berkas CSV", "Pilih berkas CSV penjualan kasir terlebih dahulu.", "warning");
+    return;
   }
 
-  showToast("Sinkronisasi Selesai", `Pengurangan stok kasir Randu (-${totalQty} Pcs / Rp ${totalOmzet.toLocaleString("id-ID")}) tercatat ke neraca arus barang.`, "success");
-  closeImportRanduModal();
+  return withButtonLock('btnProcessImportRandu', async () => {
+    const totalQty = currentRanduImportItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+    const totalOmzet = currentRanduImportItems.reduce((sum, item) => sum + (Number(item.omzet) || 0), 0);
+
+    try {
+      const res = await apiFetch('/api/inventory/import-randu', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: currentRanduImportItems })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showToast("Gagal Simpan Penjualan", json.message || "Terjadi kesalahan saat memproses CSV.", "warning");
+        return;
+      }
+
+      if (json.newCycle) cycleData = json.newCycle;
+      if (json.locations) locationsData = json.locations;
+      await Promise.all([fetchInventorySummary(), fetchMaterialLogs(), fetchMasterData()]);
+      updateCycleDOM();
+      renderMultiLocationCards();
+      renderKitchenStockStatus();
+      renderOwnerInventoryTable();
+      resetRanduFileInput();
+      closeImportRanduModal();
+      showToast("Penjualan Disimpan", `Stok kedai berkurang -${totalQty} Pcs (Rp ${totalOmzet.toLocaleString("id-ID")}).`, "success");
+    } catch (err) {
+      showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
+    }
+  });
 }
 
 // --- Sample Outflow Modal ---
 function openSpecialModal() {
-  document.getElementById('modalSpecial').classList.remove('hidden');
+  refreshProductSelectOptions();
+  document.getElementById('modalSpecial')?.classList.remove('hidden');
 }
+
 function closeSpecialModal() {
-  document.getElementById('modalSpecial').classList.add('hidden');
+  document.getElementById('modalSpecial')?.classList.add('hidden');
 }
+
 async function saveSpecialSample() {
-  const prod = document.getElementById('sampleProdSelect').value;
-  const qty = parseInt(document.getElementById('sampleQtyVal').value) || 5;
+  const prod = document.getElementById('sampleProdSelect')?.value;
+  const qty = parseInt(document.getElementById('sampleQtyVal')?.value) || 0;
+  const purpose = document.getElementById('samplePurposeSelect')?.value || "Tester / Sampel";
 
-  try {
-    await fetch('/api/inventory/sample', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productKey: prod, qty, purpose: "Tester / Pitching" })
-    });
-    await fetchInventorySummary();
-  } catch (err) {}
+  if (!prod || qty <= 0) {
+    showToast("Data Belum Lengkap", "Pilih produk dan masukkan jumlah minimal 1 Pcs.", "warning");
+    return;
+  }
 
-  alert("Pengeluaran Sampel Berhasil Dicatat!");
-  closeSpecialModal();
+  return withButtonLock('btnSaveSample', async () => {
+    try {
+      const res = await apiFetch('/api/inventory/sample', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ productKey: prod, qty, purpose })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showToast("Gagal Mencatat", json.message || "Stok tidak mencukupi atau data salah.", "warning");
+        return;
+      }
+      await Promise.all([fetchInventorySummary(), fetchMaterialLogs(), fetchMasterData()]);
+      renderOwnerInventoryTable();
+      renderKitchenStockStatus();
+      closeSpecialModal();
+      showToast("Pengeluaran Dicatat", `${qty} Pcs dicatat untuk ${purpose}.`, "success");
+    } catch (err) {
+      showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
+    }
+  });
+}
+
+function refreshProductSelectOptions() {
+  const entries = Object.values(recipesData && Object.keys(recipesData).length ? recipesData : {});
+  const transferSel = document.getElementById('transferProdSelect');
+  const sampleSel = document.getElementById('sampleProdSelect');
+
+  if (transferSel && entries.length > 0) {
+    const prev = transferSel.value;
+    transferSel.innerHTML = entries.map(p => `<option value="${escHtml(p.key)}">${escHtml(p.name)} (Freezer)</option>`).join('');
+    if (entries.some(p => p.key === prev)) transferSel.value = prev;
+  }
+
+  if (sampleSel && entries.length > 0) {
+    const prev = sampleSel.value;
+    sampleSel.innerHTML = entries.map(p => `<option value="${escHtml(p.key)}">${escHtml(p.name)}</option>`).join('');
+    if (entries.some(p => p.key === prev)) sampleSel.value = prev;
+  }
 }
 
 // --- Multi-Location Real-time Cards & Restock / Transfer Handlers ---
@@ -1599,35 +2097,15 @@ function renderMultiLocationCards() {
   if (!rawContainer && !finishedContainer && !legacyContainer) return;
 
   const locs = locationsData || {
-    freezer_dapur: {
-      items: [
-        { name: "Daging Ikan Tenggiri Giling", qty: 25.0, unit: "Kg" },
-        { name: "Daging Ikan Kulit / Campur", qty: 12.0, unit: "Kg" }
-      ]
-    },
-    gudang_kering: {
-      items: [
-        { name: "Tepung Tapioka Super", qty: 32.0, unit: "Kg" },
-        { name: "Bumbu & Garam Racik", qty: 8.5, unit: "Kg" },
-        { name: "Tahu Putih Segar (Supplier Pabrik)", qty: 200, unit: "Pcs" }
-      ]
-    },
-    freezer_produk_jadi: {
-      items: [
-        { name: "Batagor Super (Vakum)", qty: 124, unit: "Pcs" },
-        { name: "Pempek Lenjer (Vakum)", qty: 166, unit: "Pcs" },
-        { name: "Pempek Crispy (Vakum)", qty: 62, unit: "Pcs" },
-        { name: "Pempek Adaan (Vakum)", qty: 32, unit: "Pcs" }
-      ]
-    },
-    kedai_outlet: {
-      items: [
-        { name: "Batagor Fresh", qty: 35, unit: "Pcs" },
-        { name: "Pempek Fresh", qty: 30, unit: "Pcs" },
-        { name: "Pempek Crispy Fresh", qty: 16, unit: "Pcs" },
-        { name: "Pempek Adaan Fresh", qty: 15, unit: "Pcs" }
-      ]
-    }
+    freezer_dapur: { items: [] },
+    gudang_kering: { items: [] },
+    freezer_produk_jadi: { items: [] },
+    kedai_outlet: { items: [] }
+  };
+
+  const formatQty = (qty, unit) => {
+    const num = Number(qty) || 0;
+    return unit === 'Pcs' ? Math.round(num) : num.toFixed(1).replace(/\.0$/, '');
   };
 
   const rawHtml = `
@@ -1640,10 +2118,10 @@ function renderMultiLocationCards() {
       <div class="space-y-2 text-xs">
         ${(locs.freezer_dapur?.items || []).map(i => `
           <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
-            <span class="text-slate-600 truncate mr-2">${i.name}</span>
-            <span class="font-black text-slate-800 shrink-0 font-mono">${Number(i.qty).toFixed(1)} ${i.unit || 'Kg'}</span>
+            <span class="text-slate-600 truncate mr-2">${escHtml(i.name)}</span>
+            <span class="font-black text-slate-800 shrink-0 font-mono">${formatQty(i.qty, i.unit || 'Kg')} ${escHtml(i.unit || 'Kg')}</span>
           </div>
-        `).join('')}
+        `).join('') || '<div class="text-slate-400 text-center py-3">Belum ada bahan terdaftar</div>'}
       </div>
       <button onclick="openRestockModalFor('ikan_tenggiri')" class="w-full text-center py-2.5 text-xs font-bold text-blue-700 bg-blue-50/70 hover:bg-blue-100 rounded-xl transition">
         + Tambah Stok Ikan
@@ -1659,10 +2137,10 @@ function renderMultiLocationCards() {
       <div class="space-y-2 text-xs">
         ${(locs.gudang_kering?.items || []).map(i => `
           <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
-            <span class="text-slate-600 truncate mr-2">${i.name}</span>
-            <span class="font-black text-slate-800 shrink-0 font-mono">${typeof i.qty === 'number' && i.unit !== 'Pcs' ? Number(i.qty).toFixed(1) : i.qty} ${i.unit || 'Kg'}</span>
+            <span class="text-slate-600 truncate mr-2">${escHtml(i.name)}</span>
+            <span class="font-black text-slate-800 shrink-0 font-mono">${formatQty(i.qty, i.unit || 'Kg')} ${escHtml(i.unit || 'Kg')}</span>
           </div>
-        `).join('')}
+        `).join('') || '<div class="text-slate-400 text-center py-3">Belum ada bahan terdaftar</div>'}
       </div>
       <button onclick="openRestockModalFor('tapioka')" class="w-full text-center py-2.5 text-xs font-bold text-amber-700 bg-amber-50/70 hover:bg-amber-100 rounded-xl transition">
         + Tambah Tepung / Tahu
@@ -1680,10 +2158,10 @@ function renderMultiLocationCards() {
       <div class="space-y-2 text-xs">
         ${(locs.freezer_produk_jadi?.items || []).map(i => `
           <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
-            <span class="text-slate-600 truncate mr-2">${i.name}</span>
-            <span class="font-black text-[#0F2C59] shrink-0 font-mono">${i.qty} Pcs</span>
+            <span class="text-slate-600 truncate mr-2">${escHtml(i.name)}</span>
+            <span class="font-black text-[#0F2C59] shrink-0 font-mono">${Number(i.qty) || 0} Pcs</span>
           </div>
-        `).join('')}
+        `).join('') || '<div class="text-slate-400 text-center py-3">Stok freezer masih 0</div>'}
       </div>
       <button onclick="openTransferModal()" class="w-full text-center py-2.5 text-xs font-bold text-emerald-700 bg-emerald-50/70 hover:bg-emerald-100 rounded-xl transition">
         🔄 Pindah ke Kedai
@@ -1699,13 +2177,13 @@ function renderMultiLocationCards() {
       <div class="space-y-2 text-xs">
         ${(locs.kedai_outlet?.items || []).map(i => `
           <div class="flex justify-between items-center p-2.5 bg-slate-50 rounded-xl">
-            <span class="text-slate-600 truncate mr-2">${i.name}</span>
-            <span class="font-black text-purple-900 shrink-0 font-mono">${i.qty} Pcs</span>
+            <span class="text-slate-600 truncate mr-2">${escHtml(i.name)}</span>
+            <span class="font-black text-purple-900 shrink-0 font-mono">${Number(i.qty) || 0} Pcs</span>
           </div>
-        `).join('')}
+        `).join('') || '<div class="text-slate-400 text-center py-3">Stok kedai masih 0</div>'}
       </div>
       <div class="w-full text-center py-2.5 text-xs font-semibold text-slate-400 bg-slate-50 rounded-xl">
-        Otomatis berkurang saat terjual di kasir Randu
+        Otomatis berkurang saat upload penjualan
       </div>
     </div>
   `;
@@ -1723,7 +2201,7 @@ function renderMaterialLogs() {
     tbody.innerHTML = `
       <tr>
         <td colspan="8" class="p-6 text-center text-slate-400">
-          Belum ada riwayat penerimaan bahan atau mutasi stok yang tercatat.
+          Belum ada riwayat pembelian bahan atau perpindahan stok yang tercatat.
         </td>
       </tr>
     `;
@@ -1732,22 +2210,25 @@ function renderMaterialLogs() {
 
   tbody.innerHTML = materialLogsData.map(log => {
     const isRestock = log.type === 'RESTOCK';
+    const isOutflow = log.type === 'OUTFLOW';
     const badge = isRestock
-      ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">📥 Restock Masuk</span>`
-      : `<span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">🔄 Transfer Lokasi</span>`;
+      ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Bahan Masuk</span>`
+      : isOutflow
+      ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Keluar Lainnya</span>`
+      : `<span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">Pindah Lokasi</span>`;
 
     return `
       <tr class="hover:bg-slate-50 transition">
-        <td class="p-3.5 font-mono font-bold text-slate-700">${log.id}</td>
-        <td class="p-3.5 text-slate-500">${log.date} • ${log.time}</td>
+        <td class="p-3.5 font-mono font-bold text-slate-700">${escHtml(log.id)}</td>
+        <td class="p-3.5 text-slate-500">${escHtml(log.date)} • ${escHtml(log.time)}</td>
         <td class="p-3.5">${badge}</td>
-        <td class="p-3.5 font-bold text-[#0F2C59]">${log.materialName}</td>
-        <td class="p-3.5 text-center font-black ${isRestock ? 'text-emerald-600' : 'text-blue-600'}">
-          ${isRestock ? '+' : ''}${log.qty} ${log.unit || 'Kg'}
+        <td class="p-3.5 font-bold text-[#0F2C59]">${escHtml(log.materialName)}</td>
+        <td class="p-3.5 text-center font-black ${isRestock ? 'text-emerald-600' : isOutflow ? 'text-amber-600' : 'text-blue-600'}">
+          ${isRestock ? '+' : isOutflow ? '-' : ''}${Number(log.qty) || 0} ${escHtml(log.unit || 'Kg')}
         </td>
-        <td class="p-3.5 text-slate-600">${log.location}</td>
-        <td class="p-3.5 font-medium text-slate-700">${log.partner || '-'}</td>
-        <td class="p-3.5 text-slate-500 italic">${log.notes || '-'}</td>
+        <td class="p-3.5 text-slate-600">${escHtml(log.location)}</td>
+        <td class="p-3.5 font-medium text-slate-700">${escHtml(log.partner || '-')}</td>
+        <td class="p-3.5 text-slate-500 italic">${escHtml(log.notes || '-')}</td>
       </tr>
     `;
   }).join('');
@@ -1792,35 +2273,36 @@ async function saveRestockMaterial() {
   const notes = document.getElementById('restockNotesVal').value.trim();
 
   if (!qty || qty <= 0) {
-    alert("Silakan masukkan jumlah kuantitas bahan yang valid!");
+    showToast("Jumlah Belum Diisi", "Masukkan jumlah bahan masuk yang valid.", "warning");
     return;
   }
 
   try {
-    const res = await fetch('/api/inventory/restock', {
+    const res = await apiFetch('/api/inventory/restock', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ materialKey: matKey, qty, supplier, notes })
     });
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       if (json.locations) locationsData = json.locations;
       renderMultiLocationCards();
       await fetchMaterialLogs();
-      alert(json.message || "Bahan masuk berhasil dicatat!");
       closeRestockModal();
       document.getElementById('restockQtyVal').value = '';
       document.getElementById('restockSupplierVal').value = '';
       document.getElementById('restockNotesVal').value = '';
+      showToast("Bahan Masuk Dicatat", json.message || "Stok bahan baku bertambah.", "success");
     } else {
-      alert("Gagal mencatat: " + (json.message || "Error server"));
+      showToast("Gagal Mencatat", json.message || "Terjadi kesalahan server.", "warning");
     }
   } catch (err) {
-    alert("Terjadi kesalahan jaringan: " + err.message);
+    showToast("Koneksi Gagal", "Tidak dapat terhubung ke server.", "warning");
   }
 }
 
 function openTransferModal() {
+  refreshProductSelectOptions();
   const modal = document.getElementById('modalTransfer');
   if (modal) modal.classList.remove('hidden');
 }
@@ -1836,48 +2318,49 @@ async function saveTransferStock() {
   const notes = document.getElementById('transferNotesVal').value.trim();
 
   if (!qty || qty <= 0) {
-    alert("Silakan masukkan jumlah Pcs yang valid!");
+    showToast("Jumlah Belum Valid", "Masukkan jumlah Pcs yang ingin dipindahkan.", "warning");
     return;
   }
 
   try {
-    const res = await fetch('/api/inventory/transfer', {
+    const res = await apiFetch('/api/inventory/transfer', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ productKey: prodKey, qty, notes })
     });
     const json = await res.json();
-    if (json.success) {
+    if (res.ok && json.success) {
       if (json.locations) locationsData = json.locations;
       if (json.cycle) {
         cycleData = json.cycle;
         updateCycleDOM();
       }
       renderMultiLocationCards();
+      renderKitchenStockStatus();
       await fetchMaterialLogs();
-      alert(json.message || "Transfer produk berhasil dicatat!");
       closeTransferModal();
       document.getElementById('transferQtyVal').value = '';
       document.getElementById('transferNotesVal').value = '';
+      showToast("Pindah Stok Berhasil", json.message || "Produk dipindahkan ke Kedai.", "success");
     } else {
-      alert("Gagal transfer: " + (json.message || "Stok tidak mencukupi"));
+      showToast("Gagal Pindah Stok", json.message || "Stok freezer tidak mencukupi.", "warning");
     }
   } catch (err) {
-    alert("Terjadi kesalahan jaringan: " + err.message);
+    showToast("Koneksi Gagal", "Tidak dapat terhubung ke server.", "warning");
   }
 }
 
 // --- Master Resep (BOM) & HPP Costing CRUD ---
 let recipesData = {};
 
-function initRecipesData() {
-  const saved = localStorage.getItem('jeol_recipes_db');
-  if (saved) {
-    try {
-      recipesData = JSON.parse(saved);
-    } catch (e) {
-      recipesData = null;
-    }
+function initRecipesData(apiProductsList = null) {
+  if (Array.isArray(apiProductsList) && apiProductsList.length > 0) {
+    recipesData = {};
+    apiProductsList.forEach(p => {
+      recipesData[p.key] = p;
+    });
+    syncLocalMenuWithRecipes();
+    return;
   }
 
   if (!recipesData || Object.keys(recipesData).length === 0) {
@@ -1948,31 +2431,29 @@ function initRecipesData() {
         ]
       }
     };
-    saveRecipesToStorage();
-  } else {
     syncLocalMenuWithRecipes();
   }
 }
 
 function syncLocalMenuWithRecipes() {
+  Object.keys(LOCAL_MENU_DB).forEach(k => {
+    if (!recipesData[k]) delete LOCAL_MENU_DB[k];
+  });
   Object.keys(recipesData).forEach(k => {
     const r = recipesData[k];
     LOCAL_MENU_DB[k] = {
       name: r.name,
+      category: r.category,
       perBatch: r.perBatch,
       ingredients: (r.ingredients || []).map(ing => ({
         name: ing.name,
         qty: ing.qty,
-        unit: ing.unit
+        unit: ing.unit,
+        costPerUnit: ing.costPerUnit || 0
       }))
     };
     productsData[k] = r;
   });
-}
-
-function saveRecipesToStorage() {
-  localStorage.setItem('jeol_recipes_db', JSON.stringify(recipesData));
-  syncLocalMenuWithRecipes();
 }
 
 function renderOwnerBomCards() {
@@ -1989,8 +2470,8 @@ function renderOwnerBomCards() {
     container.innerHTML = `
       <div class="col-span-full py-12 text-center text-slate-400 bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
         <div class="text-3xl mb-2">📋</div>
-        <div class="font-bold text-slate-600">Belum ada standar resep terdaftar</div>
-        <div class="text-xs mt-1">Klik tombol "+ Tambah Menu Baru" di atas untuk menambahkan formula batch & harga bahan.</div>
+        <div class="font-bold text-slate-600">Belum ada resep terdaftar</div>
+        <div class="text-xs mt-1">Klik tombol "+ Tambah Menu Baru" di atas untuk menambahkan resep &amp; harga bahan.</div>
       </div>
     `;
     return;
@@ -2016,51 +2497,47 @@ function renderOwnerBomCards() {
     return `
       <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col justify-between hover:border-slate-300 transition shadow-2xs">
         <div>
-          <!-- Header Kartu -->
           <div class="flex items-start justify-between gap-1 mb-1">
             <div>
-              <div class="font-bold text-sm text-[#0F2C59] leading-tight">${prod.name}</div>
-              <div class="text-[11px] text-slate-500 font-medium mt-0.5">1 Batch = ${perBatch} Pcs</div>
+              <div class="font-bold text-sm text-[#0F2C59] leading-tight">${escHtml(prod.name)}</div>
+              <div class="text-[11px] text-slate-500 font-medium mt-0.5">1 Resep = ${perBatch} Pcs</div>
             </div>
             <span class="text-[10px] font-bold px-2 py-0.5 rounded-md border ${categoryBadgeStyles} uppercase">
-              ${prod.category || 'Menu'}
+              ${escHtml(prod.category || 'Menu')}
             </span>
           </div>
 
-          <!-- Rincian Bahan Mentah -->
           <div class="mt-2.5 text-slate-700 space-y-1.5 text-[11px] bg-white p-3 rounded-xl border border-slate-200/80">
-            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Komposisi & Biaya:</div>
+            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Komposisi &amp; Biaya:</div>
             ${(prod.ingredients || []).map(ing => `
               <div class="flex justify-between items-center text-slate-600">
-                <span>• ${ing.qty} ${ing.unit} ${ing.name}</span>
+                <span>• ${ing.qty} ${escHtml(ing.unit)} ${escHtml(ing.name)}</span>
                 <span class="text-slate-400 font-medium">@Rp ${(Number(ing.costPerUnit) || 0).toLocaleString('id-ID')}</span>
               </div>
             `).join('')}
           </div>
 
-          <!-- Perhitungan HPP & Margin -->
           <div class="mt-3 pt-2.5 border-t border-slate-200 space-y-1">
             <div class="flex justify-between items-center text-xs">
-              <span class="text-slate-500 font-semibold">Est. HPP Bahan:</span>
+              <span class="text-slate-500 font-semibold">Modal / Pcs:</span>
               <span class="font-black text-[#1E4E8C] text-sm">Rp ${estHpp.toLocaleString('id-ID')} <span class="text-[10px] font-normal text-slate-400">/ pcs</span></span>
             </div>
             ${sellingPrice > 0 ? `
               <div class="flex justify-between items-center text-[11px] text-slate-500 pt-0.5">
-                <span>Jual: Rp ${sellingPrice.toLocaleString('id-ID')}</span>
-                <span class="text-emerald-700 font-bold">Margin Rp ${margin.toLocaleString('id-ID')} (${marginPercent}%)</span>
+                <span>Harga Jual: Rp ${sellingPrice.toLocaleString('id-ID')}</span>
+                <span class="text-emerald-700 font-bold">Untung Rp ${margin.toLocaleString('id-ID')} (${marginPercent}%)</span>
               </div>
             ` : ''}
           </div>
         </div>
 
-        <!-- Tombol Aksi Kartu -->
         <div class="mt-3 pt-2.5 border-t border-slate-200/80 flex items-center justify-between">
-          <span class="text-[10px] text-slate-400 font-semibold">Modal: Rp ${totalCost.toLocaleString('id-ID')}</span>
+          <span class="text-[10px] text-slate-400 font-semibold">Modal 1 Resep: Rp ${totalCost.toLocaleString('id-ID')}</span>
           <div class="flex items-center gap-1.5">
-            <button onclick="openEditRecipeModal('${key}')" class="px-2.5 py-1.5 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-lg text-slate-700 hover:text-[#1E4E8C] font-bold text-[11px] transition flex items-center gap-1 shadow-2xs">
+            <button onclick="openEditRecipeModal('${escHtml(key)}')" class="px-2.5 py-1.5 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 rounded-lg text-slate-700 hover:text-[#1E4E8C] font-bold text-[11px] transition flex items-center gap-1 shadow-2xs">
               <span>✏️ Edit</span>
             </button>
-            <button onclick="deleteRecipe('${key}')" class="px-2.5 py-1.5 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-300 rounded-lg text-slate-400 hover:text-red-600 font-bold text-[11px] transition shadow-2xs" title="Hapus Resep">
+            <button onclick="deleteRecipe('${escHtml(key)}')" class="px-2.5 py-1.5 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-300 rounded-lg text-slate-400 hover:text-red-600 font-bold text-[11px] transition shadow-2xs" title="Hapus Resep">
               <span>🗑️</span>
             </button>
           </div>
@@ -2072,7 +2549,7 @@ function renderOwnerBomCards() {
 
 function openAddRecipeModal() {
   document.getElementById('recipeFormKey').value = '';
-  document.getElementById('recipeModalTitle').innerText = 'Tambah Formula Menu Baru';
+  document.getElementById('recipeModalTitle').innerText = 'Tambah Resep Menu Baru';
   document.getElementById('recipeFormName').value = '';
   document.getElementById('recipeFormCategory').value = 'pempek';
   document.getElementById('recipeFormPerBatch').value = '100';
@@ -2094,7 +2571,7 @@ function openEditRecipeModal(key) {
   if (!prod) return;
 
   document.getElementById('recipeFormKey').value = key;
-  document.getElementById('recipeModalTitle').innerText = 'Edit Resep & Biaya: ' + prod.name;
+  document.getElementById('recipeModalTitle').innerText = 'Edit Resep & Modal: ' + prod.name;
   document.getElementById('recipeFormName').value = prod.name;
   document.getElementById('recipeFormCategory').value = prod.category || 'pempek';
   document.getElementById('recipeFormPerBatch').value = prod.perBatch || 100;
@@ -2125,8 +2602,8 @@ function addIngredientRow(name = '', qty = '', unit = 'Kg', cost = '') {
   const div = document.createElement('div');
   div.className = 'recipe-ing-row grid grid-cols-12 gap-2 items-center';
   div.innerHTML = `
-    <input type="text" value="${name}" placeholder="Nama bahan mentah..." class="recipe-ing-name col-span-5 px-2.5 py-1.5 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs focus:outline-hidden focus:border-[#3A86FF]">
-    <input type="number" step="0.1" min="0" value="${qty}" placeholder="0.0" oninput="recalculateModalHpp()" class="recipe-ing-qty col-span-2 px-2 py-1.5 border border-slate-200 rounded-lg font-bold text-slate-800 text-right text-xs focus:outline-hidden focus:border-[#3A86FF]">
+    <input type="text" value="${escHtml(name)}" placeholder="Nama bahan..." class="recipe-ing-name col-span-5 px-2.5 py-1.5 border border-slate-200 rounded-lg font-semibold text-slate-800 text-xs focus:outline-hidden focus:border-[#3A86FF]">
+    <input type="number" step="0.1" min="0" value="${escHtml(qty)}" placeholder="0.0" oninput="recalculateModalHpp()" class="recipe-ing-qty col-span-2 px-2 py-1.5 border border-slate-200 rounded-lg font-bold text-slate-800 text-right text-xs focus:outline-hidden focus:border-[#3A86FF]">
     <select class="recipe-ing-unit col-span-2 px-1.5 py-1.5 border border-slate-200 rounded-lg font-semibold text-slate-700 bg-white text-xs focus:outline-hidden focus:border-[#3A86FF]">
       <option value="Kg" ${unit === 'Kg' ? 'selected' : ''}>Kg</option>
       <option value="Pcs" ${unit === 'Pcs' ? 'selected' : ''}>Pcs</option>
@@ -2134,7 +2611,7 @@ function addIngredientRow(name = '', qty = '', unit = 'Kg', cost = '') {
       <option value="Liter" ${unit === 'Liter' ? 'selected' : ''}>Liter</option>
       <option value="Bungkus" ${unit === 'Bungkus' ? 'selected' : ''}>Bungkus</option>
     </select>
-    <input type="number" min="0" value="${cost}" placeholder="65000" oninput="recalculateModalHpp()" class="recipe-ing-cost col-span-2 px-2 py-1.5 border border-slate-200 rounded-lg font-bold text-slate-800 text-right text-xs focus:outline-hidden focus:border-[#3A86FF]">
+    <input type="number" min="0" value="${escHtml(cost)}" placeholder="65000" oninput="recalculateModalHpp()" class="recipe-ing-cost col-span-2 px-2 py-1.5 border border-slate-200 rounded-lg font-bold text-slate-800 text-right text-xs focus:outline-hidden focus:border-[#3A86FF]">
     <button type="button" onclick="this.closest('.recipe-ing-row').remove(); recalculateModalHpp();" class="col-span-1 text-slate-400 hover:text-red-500 font-black text-center text-sm transition" title="Hapus Bahan">&times;</button>
   `;
   rows.appendChild(div);
@@ -2182,19 +2659,19 @@ function recalculateModalHpp() {
 async function saveRecipeForm() {
   const name = document.getElementById('recipeFormName').value.trim();
   if (!name) {
-    alert("Silakan masukkan nama produk / menu.");
+    showToast("Nama Menu Kosong", "Silakan masukkan nama menu terlebih dahulu.", "warning");
     return;
   }
 
   let key = document.getElementById('recipeFormKey').value.trim();
   if (!key) {
-    key = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    key = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `menu_${Date.now()}`;
   }
 
   const category = document.getElementById('recipeFormCategory').value;
-  const perBatch = Number(document.getElementById('recipeFormPerBatch').value) || 100;
-  const sellingPrice = Number(document.getElementById('recipeFormSellingPrice').value) || 0;
-  const shelfLifeDays = Number(document.getElementById('recipeFormShelfLife').value) || 30;
+  const perBatch = Math.max(1, Number(document.getElementById('recipeFormPerBatch').value) || 100);
+  const sellingPrice = Math.max(0, Number(document.getElementById('recipeFormSellingPrice').value) || 0);
+  const shelfLifeDays = Math.max(1, Number(document.getElementById('recipeFormShelfLife').value) || 30);
 
   const rows = document.querySelectorAll('.recipe-ing-row');
   const ingredients = [];
@@ -2202,9 +2679,9 @@ async function saveRecipeForm() {
 
   rows.forEach(r => {
     const ingName = r.querySelector('.recipe-ing-name')?.value.trim();
-    const qty = Number(r.querySelector('.recipe-ing-qty')?.value) || 0;
+    const qty = Math.max(0, Number(r.querySelector('.recipe-ing-qty')?.value) || 0);
     const unit = r.querySelector('.recipe-ing-unit')?.value || 'Kg';
-    const costPerUnit = Number(r.querySelector('.recipe-ing-cost')?.value) || 0;
+    const costPerUnit = Math.max(0, Number(r.querySelector('.recipe-ing-cost')?.value) || 0);
     if (ingName) {
       ingredients.push({ name: ingName, qty, unit, costPerUnit });
       totalCost += (qty * costPerUnit);
@@ -2212,12 +2689,11 @@ async function saveRecipeForm() {
   });
 
   if (ingredients.length === 0) {
-    alert("Silakan tambahkan minimal 1 baris bahan baku.");
+    showToast("Bahan Belum Diisi", "Tambahkan minimal 1 bahan baku untuk resep ini.", "warning");
     return;
   }
 
   const estHpp = Math.round(totalCost / perBatch);
-
   const productData = {
     id: recipesData[key]?.id || `PROD-${String(Object.keys(recipesData).length + 1).padStart(2, '0')}`,
     key,
@@ -2231,54 +2707,63 @@ async function saveRecipeForm() {
     ingredients
   };
 
-  recipesData[key] = productData;
-  saveRecipesToStorage();
-
-  // Async push to backend API
   try {
-    await fetch('/api/master/products/' + key, {
+    const res = await apiFetch('/api/master/products/' + encodeURIComponent(key), {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(productData)
     });
-  } catch (err) {
-    console.warn("Using local recipe storage fallback:", err.message);
-  }
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast("Gagal Simpan Resep", json.message || "Terjadi kesalahan saat menyimpan.", "warning");
+      return;
+    }
 
-  closeRecipeModal();
-  renderOwnerBomCards();
-  updateMenuSummary();
-  renderIngredientsList();
-  showToast("Resep Berhasil Disimpan!", `Formula ${name} dan estimasi HPP (Rp ${estHpp.toLocaleString('id-ID')}/pcs) telah diperbarui.`, "success");
+    await fetchMasterData();
+    closeRecipeModal();
+    renderOwnerBomCards();
+    renderKitchenMenuCards();
+    renderKitchenStockStatus();
+    updateMenuSummary();
+    renderIngredientsList();
+    showToast("Resep Disimpan", `Menu ${name} (Modal Rp ${estHpp.toLocaleString('id-ID')}/pcs) telah disimpan.`, "success");
+  } catch (err) {
+    showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
+  }
 }
 
 async function deleteRecipe(key) {
   if (!recipesData[key]) return;
   const keys = Object.keys(recipesData);
   if (keys.length <= 1) {
-    alert("Minimal harus tersisa 1 menu pada Master Resep.");
+    showToast("Tidak Bisa Dihapus", "Minimal harus tersisa 1 menu pada daftar resep.", "warning");
     return;
   }
 
   const prodName = recipesData[key].name;
-  if (!confirm(`Hapus formula resep "${prodName}" dari Master Data?`)) {
-    return;
-  }
+  const ok = await showConfirmModal('Hapus Resep?', `Hapus menu "${prodName}" dari daftar resep?`, 'Ya, Hapus');
+  if (!ok) return;
 
-  delete recipesData[key];
-  saveRecipesToStorage();
-
-  // Async delete from backend API
   try {
-    await fetch('/api/master/products/' + key, {
+    const res = await apiFetch('/api/master/products/' + encodeURIComponent(key), {
       method: 'DELETE'
     });
-  } catch (err) {}
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast("Gagal Menghapus", json.message || "Resep gagal dihapus.", "warning");
+      return;
+    }
 
-  renderOwnerBomCards();
-  updateMenuSummary();
-  renderIngredientsList();
-  showToast("Resep Dihapus", `Menu "${prodName}" berhasil dihapus dari Master Resep.`, "warning");
+    await fetchMasterData();
+    renderOwnerBomCards();
+    renderKitchenMenuCards();
+    renderKitchenStockStatus();
+    updateMenuSummary();
+    renderIngredientsList();
+    showToast("Resep Dihapus", `Menu "${prodName}" telah dihapus.`, "warning");
+  } catch (err) {
+    showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
+  }
 }
 
 // --- Owner Tabs & Dedicated Sidebar ---
@@ -2331,7 +2816,7 @@ function setOwnerInventorySubtab(subtab) {
   const subTitles = {
     raw: "Stok Bahan Baku",
     finished: "Stok Produk Jadi",
-    history: "Riwayat & Arus Barang"
+    history: "Riwayat Stok"
   };
   const pageTitle = document.getElementById('ownerPageHeaderTitle');
   if (pageTitle && subTitles[currentInventorySubtab]) {
@@ -2346,13 +2831,14 @@ function setOwnerInventorySubtab(subtab) {
 
 function setOwnerTab(tab, skipSubtabSync = false) {
   const titles = {
-    summary: "Ringkasan Eksekutif & RAG",
-    batches: "Log Rincian Batch & Alasan Deviasi",
+    summary: "Ringkasan Hari Ini",
+    batches: "Riwayat Produksi",
     inventory: "Stok & Gudang",
-    bom: "Master Resep (BOM) & HPP Costing"
+    bom: "Resep & Modal (HPP)",
+    accounts: "Kelola Akun & PIN"
   };
 
-  ['summary', 'batches', 'inventory', 'bom'].forEach(t => {
+  ['summary', 'batches', 'inventory', 'bom', 'accounts'].forEach(t => {
     document.getElementById('ownerTabContent_' + t)?.classList.add('hidden');
     const sBtn = document.getElementById('sidebarBtn_' + t);
     if (sBtn) {
@@ -2390,7 +2876,7 @@ function setOwnerTab(tab, skipSubtabSync = false) {
     renderOwnerStoreStatus();
     renderOwnerKpiCards();
     updateCycleDOM();
-    setTimeout(() => drawChart(7), 100);
+    setTimeout(() => drawChart(), 100);
   } else if (tab === 'batches') {
     renderOwnerBatchTable();
   } else if (tab === 'inventory') {
@@ -2403,8 +2889,491 @@ function setOwnerTab(tab, skipSubtabSync = false) {
     renderMaterialLogs();
   } else if (tab === 'bom') {
     renderOwnerBomCards();
+  } else if (tab === 'accounts') {
+    syncOwnerCredentialsForm();
+    fetchAndRenderUsers();
+    fetchAndRenderTrustedDevices();
   }
   closeOwnerMobileSidebar();
+}
+
+// --- Owner: Kelola Akun & Auto-Generated PIN (Arahan Pembimbing Bimbingan 5) ---
+async function fetchAndRenderUsers() {
+  try {
+    const res = await apiFetch('/api/users');
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json.users)) {
+        usersData = json.users;
+        renderOwnerAccountsList();
+      }
+    }
+  } catch (err) {
+    console.warn("Failed loading users:", err.message);
+  }
+}
+
+function renderOwnerAccountsList() {
+  const container = document.getElementById('usersListContainer');
+  const badge = document.getElementById('accountsCountBadge');
+  if (!container) return;
+
+  const list = Array.isArray(usersData) ? usersData : [];
+  if (badge) badge.textContent = `${list.length} Akun`;
+
+  if (list.length === 0) {
+    container.innerHTML = `<div class="p-6 text-center text-slate-400">Belum ada akun terdaftar.</div>`;
+    return;
+  }
+
+  container.innerHTML = list.map(u => {
+    const isSelf = currentUser && u.id === currentUser.id;
+    const isOwner = u.role === 'owner';
+    const rolePill = isOwner
+      ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">👑 Owner</span>`
+      : `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-[#0F2C59] text-[10px] font-bold">👨‍🍳 Karyawan</span>`;
+
+    return `
+      <div class="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-slate-50 transition">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-bold text-sm text-slate-800">${escHtml(u.name)}</span>
+            ${rolePill}
+            ${isSelf ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Akun Anda</span>' : ''}
+            ${u.mustRotatePin ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">PIN Awal (Ganti Segera)</span>' : ''}
+          </div>
+          <div class="text-[11px] text-slate-400">Terdaftar: ${escHtml(u.createdAt || '-')}</div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="handleResetUserPin('${escHtml(u.id)}')" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-[#0F2C59] font-bold text-xs transition">
+            Buat PIN Baru
+          </button>
+          ${!isSelf ? `
+            <button type="button" onclick="handleDeleteUserAccount('${escHtml(u.id)}')" class="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition">
+              Hapus
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function showGeneratedPinBanner(user, pin) {
+  const banner = document.getElementById('generatedPinBanner');
+  const lbl = document.getElementById('generatedPinUserLabel');
+  const code = document.getElementById('generatedPinCode');
+  if (!banner || !lbl || !code) return;
+
+  const roleText = user?.role === 'owner' ? 'Owner' : 'Karyawan';
+  lbl.textContent = `${user?.name || 'Pengguna'} (${roleText})`;
+  code.textContent = pin || '0000';
+  banner.classList.remove('hidden');
+}
+
+async function copyGeneratedPin() {
+  const code = document.getElementById('generatedPinCode')?.textContent?.trim();
+  if (!code) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(code);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = code;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast("PIN Disalin", `PIN ${code} siap dibagikan.`, "success");
+  } catch {
+    showToast("Info PIN", `Catat PIN: ${code}`, "info");
+  }
+}
+
+async function handleCreateUserAccount() {
+  const nameInput = document.getElementById('newUserNameInput');
+  const roleSelect = document.getElementById('newUserRoleSelect');
+  const name = (nameInput?.value || '').trim();
+  const role = roleSelect?.value || 'karyawan';
+
+  if (name.length < 2) {
+    showToast("Nama Terlalu Pendek", "Masukkan nama minimal 2 huruf.", "warning");
+    return;
+  }
+
+  return withButtonLock('btnCreateUserAccount', async () => {
+    try {
+      const res = await apiFetch('/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, role })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showToast("Gagal Membuat Akun", json.message || "Terjadi kesalahan.", "warning");
+        return;
+      }
+
+      if (nameInput) nameInput.value = '';
+      showGeneratedPinBanner(json.user, json.generatedPin);
+      await fetchAndRenderUsers();
+      showToast("Akun & PIN Dibuat", `PIN otomatis untuk ${json.user.name} telah dibuat.`, "success");
+    } catch (err) {
+      showToast("Koneksi Gagal", "Tidak dapat terhubung ke server.", "warning");
+    }
+  });
+}
+
+async function handleResetUserPin(userId) {
+  const user = usersData.find(u => u.id === userId);
+  if (!user) return;
+
+  const ok = await showConfirmModal(
+    'Buat PIN Baru?',
+    `PIN lama milik "${user.name}" akan langsung tidak berlaku dan sesi aktifnya dikeluarkan.`,
+    'Ya, Buat PIN Baru'
+  );
+  if (!ok) return;
+
+  try {
+    const res = await apiFetch(`/api/users/${encodeURIComponent(userId)}/reset-pin`, {
+      method: 'POST'
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast("Gagal Ganti PIN", json.message || "Terjadi kesalahan.", "warning");
+      return;
+    }
+
+    showGeneratedPinBanner(json.user, json.generatedPin);
+    await fetchAndRenderUsers();
+    showToast("PIN Baru Dibuat", `Catat PIN baru untuk ${json.user.name}.`, "success");
+  } catch (err) {
+    showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
+  }
+}
+
+async function handleDeleteUserAccount(userId) {
+  const user = usersData.find(u => u.id === userId);
+  if (!user) return;
+
+  const ok = await showConfirmModal(
+    'Hapus Akun?',
+    `Hapus akun "${user.name}"? PIN login dan akses orang ini akan langsung dicabut.`,
+    'Ya, Hapus Akun'
+  );
+  if (!ok) return;
+
+  try {
+    const res = await apiFetch(`/api/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE'
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast("Gagal Menghapus Akun", json.message || "Akun tidak dapat dihapus.", "warning");
+      return;
+    }
+
+    document.getElementById('generatedPinBanner')?.classList.add('hidden');
+    await fetchAndRenderUsers();
+    showToast("Akun Dihapus", `Akun "${user.name}" telah dihapus permanen.`, "warning");
+  } catch (err) {
+    showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
+  }
+}
+
+function syncOwnerCredentialsForm() {
+  const emailVal = currentUser?.email || 'owner@jeolfood.id';
+  const emailTextEl = document.getElementById('ownerActiveEmailText');
+  if (emailTextEl) {
+    emailTextEl.textContent = emailVal;
+  }
+
+  const emailInput = document.getElementById('ownerEmailInput');
+  if (emailInput && !emailInput.matches(':focus')) {
+    emailInput.value = emailVal;
+  }
+
+  const pwBadge = document.getElementById('ownerPasswordStatusBadge');
+  if (pwBadge) {
+    const isDefaultPw = Boolean(currentUser?.mustChangePassword);
+    pwBadge.textContent = isDefaultPw ? 'Password Awal (Segera Ganti)' : 'Password Aktif';
+    pwBadge.className = isDefaultPw
+      ? 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-100 text-[#B5212A] border border-rose-200'
+      : 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+  }
+
+  const recBadge = document.getElementById('ownerRecoveryStatusBadge');
+  if (recBadge) {
+    const hasRec = Boolean(currentUser?.hasRecoveryCode);
+    recBadge.textContent = hasRec ? 'Kode Pemulihan: Aktif' : 'Kode Pemulihan: Belum Dibuat';
+    recBadge.className = hasRec
+      ? 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'
+      : 'text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200';
+  }
+}
+
+function formatDeviceTimestamp(iso) {
+  if (!iso) return '-';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }) + ' WIB';
+  } catch {
+    return String(iso);
+  }
+}
+
+async function fetchAndRenderTrustedDevices() {
+  try {
+    const res = await apiFetch('/api/users/devices');
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json.devices)) {
+        devicesData = json.devices;
+        renderTrustedDevices();
+      }
+    }
+  } catch (err) {
+    console.warn("Failed loading trusted devices:", err.message);
+  }
+}
+
+function renderTrustedDevices() {
+  const container = document.getElementById('trustedDevicesContainer');
+  const badge = document.getElementById('trustedDevicesCountBadge');
+  if (!container) return;
+
+  const list = Array.isArray(devicesData) ? devicesData : [];
+  if (badge) badge.textContent = `${list.length} Perangkat`;
+
+  if (list.length === 0) {
+    container.innerHTML = `<div class="p-6 text-center text-slate-400">Belum ada perangkat terpercaya aktif.</div>`;
+    return;
+  }
+
+  container.innerHTML = list.map(d => {
+    const isCurrent = Boolean(d.isCurrentDevice);
+    return `
+      <div class="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-slate-50 transition">
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-bold text-sm text-slate-800">${escHtml(d.deviceName || 'Perangkat Tidak Dikenal')}</span>
+            ${isCurrent ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Perangkat Ini</span>' : ''}
+          </div>
+          <div class="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-0.5">
+            <span>Diotorisasi: <strong class="text-slate-600">${escHtml(d.userName || '-')}</strong></span>
+            <span>Terakhir aktif: ${escHtml(formatDeviceTimestamp(d.lastUsedAt))}</span>
+            <span>Kedaluwarsa: ${escHtml(formatDeviceTimestamp(d.expiresAt))}</span>
+          </div>
+        </div>
+        <button type="button" onclick="handleRevokeDevice('${escHtml(d.id)}', ${isCurrent ? 'true' : 'false'})" class="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition shrink-0 self-start sm:self-center">
+          Putuskan Akses
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+async function handleRevokeDevice(deviceId, isCurrentDevice = false) {
+  const ok = await showConfirmModal(
+    'Putuskan Akses Perangkat?',
+    isCurrentDevice
+      ? 'Perangkat yang sedang Anda gunakan ini akan dikunci dari akses PIN langsung setelah keluar nanti.'
+      : 'Perangkat ini tidak akan bisa memakai akses PIN cepat lagi hingga Owner masuk kembali dengan Email & Password.',
+    'Ya, Putuskan Akses'
+  );
+  if (!ok) return;
+
+  try {
+    const res = await apiFetch(`/api/users/devices/${encodeURIComponent(deviceId)}`, {
+      method: 'DELETE'
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast('Gagal Memutuskan Akses', json.message || 'Perangkat tidak dapat dihapus.', 'warning');
+      return;
+    }
+
+    if (isCurrentDevice) {
+      currentDeviceAuthorized = false;
+    }
+    await fetchAndRenderTrustedDevices();
+    showToast('Akses Diputuskan', json.message || 'Perangkat dihapus dari daftar terpercaya.', 'success');
+  } catch (err) {
+    showToast('Koneksi Gagal', 'Tidak dapat menghubungi server.', 'warning');
+  }
+}
+
+function showOwnerCredsModalAlert(msg = '') {
+  const alertEl = document.getElementById('ownerCredsModalAlert');
+  if (!alertEl) return;
+  if (!msg) {
+    alertEl.textContent = '';
+    alertEl.classList.add('hidden');
+    return;
+  }
+  alertEl.textContent = msg;
+  alertEl.classList.remove('hidden');
+}
+
+function showOwnerRecoveryCodeReveal(recoveryCode) {
+  const codeEl = document.getElementById('ownerGeneratedRecoveryCode');
+  if (codeEl) codeEl.textContent = recoveryCode || '';
+  document.getElementById('ownerCredsFormBody')?.classList.add('hidden');
+  document.getElementById('ownerRecoveryRevealBox')?.classList.remove('hidden');
+  showOwnerCredsModalAlert('');
+}
+
+function openOwnerCredentialsModal() {
+  const modal = document.getElementById('modalOwnerCredentials');
+  if (!modal) return;
+  showOwnerCredsModalAlert('');
+  document.getElementById('ownerRecoveryRevealBox')?.classList.add('hidden');
+  document.getElementById('ownerCredsFormBody')?.classList.remove('hidden');
+
+  const emailEl = document.getElementById('ownerEmailInput');
+  const curEl = document.getElementById('ownerCurrentPwInput');
+  const newEl = document.getElementById('ownerNewPwInput');
+  const revokeEl = document.getElementById('ownerRevokeOtherDevices');
+
+  if (emailEl) emailEl.value = currentUser?.email || 'owner@jeolfood.id';
+  if (curEl) curEl.value = '';
+  if (newEl) newEl.value = '';
+  if (revokeEl) revokeEl.checked = false;
+
+  modal.classList.remove('hidden');
+  setTimeout(() => curEl?.focus(), 50);
+}
+
+function closeOwnerCredentialsModal() {
+  document.getElementById('modalOwnerCredentials')?.classList.add('hidden');
+}
+
+async function handleUpdateOwnerCredentials() {
+  const emailInput = document.getElementById('ownerEmailInput');
+  const currentPwInput = document.getElementById('ownerCurrentPwInput');
+  const newPwInput = document.getElementById('ownerNewPwInput');
+  const revokeEl = document.getElementById('ownerRevokeOtherDevices');
+
+  const newEmail = (emailInput?.value || '').trim();
+  const currentPassword = currentPwInput?.value || '';
+  const newPassword = newPwInput?.value || '';
+  const revokeOtherDevices = Boolean(revokeEl?.checked);
+
+  if (!currentPassword) {
+    showOwnerCredsModalAlert('Masukkan password Owner saat ini untuk menyimpan perubahan.');
+    currentPwInput?.focus();
+    return;
+  }
+  if (newEmail && newEmail.length < 3) {
+    showOwnerCredsModalAlert('Masukkan email atau username minimal 3 huruf.');
+    return;
+  }
+  if (newPassword && newPassword.length < 6) {
+    showOwnerCredsModalAlert('Password baru minimal 6 karakter.');
+    return;
+  }
+
+  showOwnerCredsModalAlert('');
+
+  return withButtonLock('btnSaveOwnerCredentials', async () => {
+    try {
+      const res = await apiFetch('/api/users/owner-credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newEmail, newPassword, revokeOtherDevices })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        showOwnerCredsModalAlert(json.message || 'Periksa kembali password saat ini.');
+        return;
+      }
+
+      if (currentUser) {
+        if (json.email) currentUser.email = json.email;
+        currentUser.mustChangePassword = Boolean(json.mustChangePassword);
+        currentUser.hasRecoveryCode = Boolean(json.hasRecoveryCode);
+      }
+      if (currentPwInput) currentPwInput.value = '';
+      if (newPwInput) newPwInput.value = '';
+      if (revokeEl) revokeEl.checked = false;
+
+      syncOwnerCredentialsForm();
+      await Promise.all([
+        fetchAndRenderUsers(),
+        fetchAndRenderTrustedDevices()
+      ]);
+
+      if (json.recoveryCode) {
+        showOwnerRecoveryCodeReveal(json.recoveryCode);
+        showToast('Kredensial & Kode Pemulihan Disimpan', 'Catat kode pemulihan yang muncul sebelum menutup jendela.', 'success');
+      } else {
+        closeOwnerCredentialsModal();
+        const extra = json.revokedDevicesCount > 0
+          ? ` ${json.revokedDevicesCount} perangkat lain diputuskan.`
+          : '';
+        showToast('Kredensial Diperbarui', (json.message || 'Email & Password Owner berhasil disimpan.') + extra, 'success');
+      }
+    } catch (err) {
+      showOwnerCredsModalAlert('Tidak dapat menghubungi server. Periksa koneksi Anda.');
+    }
+  });
+}
+
+async function handleRegenerateRecoveryCode() {
+  const currentPwInput = document.getElementById('ownerCurrentPwInput');
+  const currentPassword = currentPwInput?.value || '';
+
+  if (!currentPassword) {
+    showOwnerCredsModalAlert('Isi "Password Saat Ini" di atas terlebih dahulu untuk membuat ulang kode pemulihan.');
+    currentPwInput?.focus();
+    return;
+  }
+
+  const ok = await showConfirmModal(
+    'Buat Ulang Kode Pemulihan?',
+    currentUser?.hasRecoveryCode
+      ? 'Kode pemulihan lama akan langsung hangus dan diganti dengan kode baru.'
+      : 'Sistem akan membuatkan kode pemulihan (kunci serep) baru untuk akun Owner Anda.',
+    'Ya, Buat Kode Baru'
+  );
+  if (!ok) return;
+
+  showOwnerCredsModalAlert('');
+
+  return withButtonLock('btnRegenerateRecoveryCode', async () => {
+    try {
+      const res = await apiFetch('/api/users/owner-recovery-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword })
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.recoveryCode) {
+        showOwnerCredsModalAlert(json.message || 'Gagal membuat ulang kode pemulihan.');
+        return;
+      }
+
+      if (currentUser) {
+        currentUser.hasRecoveryCode = true;
+      }
+      if (currentPwInput) currentPwInput.value = '';
+      syncOwnerCredentialsForm();
+      showOwnerRecoveryCodeReveal(json.recoveryCode);
+      showToast('Kode Pemulihan Dibuat', 'Simpan kode pemulihan baru ini sebelum menutup.', 'success');
+    } catch (err) {
+      showOwnerCredsModalAlert('Tidak dapat menghubungi server. Periksa koneksi Anda.');
+    }
+  });
 }
 
 function toggleOwnerMobileSidebar() {
@@ -2432,15 +3401,23 @@ function closeOwnerMobileSidebar() {
 // --- Global Period Filtering State (Owner & Finance) ---
 let currentOwnerPeriod = 'today'; // 'today' | '7d' | 'this_month' | 'last_month'
 
-// Filter batch berdasarkan tanggal asli di ID batch (BAT-YYYYMMDD-NN)
+function getWibShiftedNow() {
+  return new Date(Date.now() + 7 * 60 * 60 * 1000);
+}
+
+function getWibTodayDateKey() {
+  const w = getWibShiftedNow();
+  return `${w.getUTCFullYear()}${String(w.getUTCMonth() + 1).padStart(2, '0')}${String(w.getUTCDate()).padStart(2, '0')}`;
+}
+
 function getFilteredBatches(period = currentOwnerPeriod) {
-  const now = new Date();
-  const today = dateKey(now);
+  const wNow = getWibShiftedNow();
+  const today = getWibTodayDateKey();
   const thisMonth = today.slice(0, 6);
-  const lastMonth = dateKey(new Date(now.getFullYear(), now.getMonth() - 1, 1)).slice(0, 6);
-  const start7 = new Date(now);
-  start7.setDate(now.getDate() - 6);
-  const s7 = dateKey(start7);
+  const lastMonthDate = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() - 1, 1));
+  const lastMonth = `${lastMonthDate.getUTCFullYear()}${String(lastMonthDate.getUTCMonth() + 1).padStart(2, '0')}`;
+  const start7Date = new Date(wNow.getTime() - 6 * 24 * 60 * 60 * 1000);
+  const s7 = `${start7Date.getUTCFullYear()}${String(start7Date.getUTCMonth() + 1).padStart(2, '0')}${String(start7Date.getUTCDate()).padStart(2, '0')}`;
 
   return batchesData.filter(b => {
     const k = getBatchDateKey(b);
@@ -2448,32 +3425,27 @@ function getFilteredBatches(period = currentOwnerPeriod) {
     if (period === '7d') return k >= s7 && k <= today;
     if (period === 'this_month') return k.startsWith(thisMonth);
     if (period === 'last_month') return k.startsWith(lastMonth);
-    return k === today; // 'today'
+    return k === today;
   });
 }
 
 function setOwnerPeriodFilter(period) {
   currentOwnerPeriod = period;
 
-  // 1. Sync Dropdown Selector
   const periodSel = document.getElementById('ownerPeriodSelect');
   if (periodSel && periodSel.value !== period) {
     periodSel.value = period;
   }
 
-  // 2. Update Chart Card buttons
   ['today', '7d', 'this_month', 'last_month'].forEach(p => {
     const cbtn = document.getElementById('btnC_' + p);
     if (cbtn) {
-      if (p === period) {
-        cbtn.className = "px-2.5 py-1 rounded-lg bg-white text-[#0F2C59] shadow-xs transition font-bold";
-      } else {
-        cbtn.className = "px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition font-bold";
-      }
+      cbtn.className = p === period
+        ? "px-2.5 py-1 rounded-lg bg-white text-[#B5212A] shadow-xs transition font-bold"
+        : "px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition font-bold";
     }
   });
 
-  // 3. Update Period Pill & Headers
   const pill = document.getElementById('ownerActivePeriodPill');
   const tableTitle = document.getElementById('ownerBatchTableTitle');
   const tableSubtitle = document.getElementById('ownerBatchTableSubtitle');
@@ -2494,24 +3466,21 @@ function setOwnerPeriodFilter(period) {
   }
 
   if (pill) pill.textContent = titleText;
-  if (tableTitle) tableTitle.textContent = `Riwayat Lengkap Batch: ${shortTitle}`;
+  if (tableTitle) tableTitle.textContent = `Riwayat Produksi: ${shortTitle}`;
   if (tableSubtitle) {
-    tableSubtitle.textContent = period === 'last_month' 
-      ? `Arsip audit batch bulan ${monthLabel(-1)} terintegrasi dengan BOM, output riil, dan alasan deviasi.`
-      : "Terintegrasi dengan nama staf, bahan, target BOM, dan pencatatan alasan berkurangnya hasil.";
+    tableSubtitle.textContent = `Catatan lengkap waktu masak, staf dapur, hasil bagus, dan jumlah gagal/reject (${shortTitle}).`;
   }
-  if (chartTitle) chartTitle.textContent = `Grafik Tren Yield Efisiensi Dapur (%) - ${shortTitle}`;
+  if (chartTitle) chartTitle.textContent = `Grafik Keberhasilan Masak (%) - ${shortTitle}`;
   if (btnExport) {
-    btnExport.innerHTML = `<span>Download Berkas CSV Finance (${shortTitle})</span> &rarr;`;
+    btnExport.innerHTML = `<span>Download Laporan CSV (${shortTitle})</span> &rarr;`;
   }
 
-  // 4. Render components
   const filtered = getFilteredBatches(period);
   renderOwnerKpiCards(filtered);
   renderOwnerBatchTable(filtered);
   drawChart(period);
 
-  showToast("Filter Periode Diperbarui", `Menampilkan data produksi untuk periode: ${shortTitle}`, "info");
+  showToast("Periode Diperbarui", `Menampilkan data produksi untuk: ${shortTitle}`, "info");
 }
 
 function renderOwnerKpiCards(customBatches = null) {
@@ -2529,34 +3498,38 @@ function renderOwnerKpiCards(customBatches = null) {
   const batches = customBatches || getFilteredBatches(currentOwnerPeriod);
   const totalBatches = batches.length;
   const totalActual = batches.reduce((sum, b) => sum + (Number(b.actual) || 0), 0);
-  const avgYield = totalBatches > 0 
+  const totalReject = batches.reduce((sum, b) => sum + (Number(b.rejectQty) || 0), 0);
+  const avgYield = totalBatches > 0
     ? (batches.reduce((sum, b) => sum + (Number(b.yield) || 0), 0) / totalBatches)
     : null;
 
-  const deviatedList = batches.filter(b => b.status === 'KUNING' || b.status === 'MERAH' || (b.yield && b.yield < 90));
+  const deviatedList = batches.filter(b => b.status === 'KUNING' || b.status === 'MERAH' || (b.yield && Number(b.yield) < 90));
   const deviatedCount = deviatedList.length;
 
+  const wNow = getWibShiftedNow();
   if (elTotalBatchLabel) {
-    if (currentOwnerPeriod === 'last_month') elTotalBatchLabel.textContent = `Total Batch ${monthLabel(-1, true)} ${new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1).getFullYear()}`;
-    else if (currentOwnerPeriod === 'this_month') elTotalBatchLabel.textContent = `Total Batch ${monthLabel(0, true)} ${new Date().getFullYear()}`;
-    else if (currentOwnerPeriod === '7d') elTotalBatchLabel.textContent = "Total Batch 7 Hari";
-    else elTotalBatchLabel.textContent = "Total Batch Hari Ini";
+    if (currentOwnerPeriod === 'last_month') {
+      const lm = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() - 1, 1));
+      elTotalBatchLabel.textContent = `Total Batch ${monthLabel(-1, true)} ${lm.getUTCFullYear()}`;
+    } else if (currentOwnerPeriod === 'this_month') {
+      elTotalBatchLabel.textContent = `Total Batch ${monthLabel(0, true)} ${wNow.getUTCFullYear()}`;
+    } else if (currentOwnerPeriod === '7d') {
+      elTotalBatchLabel.textContent = "Total Batch 7 Hari";
+    } else {
+      elTotalBatchLabel.textContent = "Total Batch Hari Ini";
+    }
   }
 
   if (elTotalBatchVal) elTotalBatchVal.textContent = `${totalBatches} Batch`;
   if (elTotalBatchSub) {
-    elTotalBatchSub.textContent = currentOwnerPeriod === 'last_month' ? `Arsip Produksi ${monthLabel(-1)}` : (totalBatches ? `${totalBatches} Selesai • Dapur Operasional` : 'Belum ada batch di periode ini');
+    elTotalBatchSub.textContent = totalBatches > 0 ? `${totalBatches} batch selesai dicatat` : 'Belum ada batch di periode ini';
   }
 
   if (elTotalOutputVal) elTotalOutputVal.textContent = `${totalActual} Pcs`;
   if (elTotalOutputSub) {
-    if (currentOwnerPeriod === 'last_month') {
-      elTotalOutputSub.textContent = "Total Hasil Lolos QC";
-    } else {
-      const freezer = cycleData.sisaFisikFreezer ?? 290;
-      const kedai = cycleData.sisaFisikKedai ?? 65;
-      elTotalOutputSub.textContent = `${freezer} Freezer • ${kedai} Kedai`;
-    }
+    elTotalOutputSub.textContent = totalReject > 0
+      ? `Total hasil bagus (${totalReject} Pcs gagal/reject)`
+      : "Total hasil bagus periode ini";
   }
 
   if (avgYield === null) {
@@ -2565,30 +3538,31 @@ function renderOwnerKpiCards(customBatches = null) {
       elAvgYieldBadge.textContent = '–';
       elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-slate-50 text-slate-400 flex items-center justify-center font-black text-sm";
     }
-    if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-slate-400 font-bold">Belum ada batch</span>`;
-  }
-  if (avgYield !== null && elAvgYieldVal) elAvgYieldVal.textContent = `${avgYield.toFixed(1)}%`;
-  if (avgYield !== null && elAvgYieldBadge) {
-    elAvgYieldBadge.textContent = `${Math.round(avgYield)}%`;
-    if (avgYield >= 90) {
-      elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black text-sm";
-      if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-emerald-600 font-bold">● Status: HIJAU (&ge;90%)</span>`;
-    } else if (avgYield >= 80) {
-      elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-black text-sm";
-      if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-amber-600 font-bold">▲ Status: KUNING (80-89%)</span>`;
-    } else {
-      elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center font-black text-sm";
-      if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-rose-600 font-bold">■ Status: MERAH (&lt;80%)</span>`;
+    if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-slate-400 font-bold">Belum ada data</span>`;
+  } else {
+    if (elAvgYieldVal) elAvgYieldVal.textContent = `${avgYield.toFixed(1)}%`;
+    if (elAvgYieldBadge) {
+      elAvgYieldBadge.textContent = `${Math.round(avgYield)}%`;
+      if (avgYield >= 90) {
+        elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black text-sm";
+        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-emerald-600 font-bold">● Bagus (&ge;90%)</span>`;
+      } else if (avgYield >= 80) {
+        elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-black text-sm";
+        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-amber-600 font-bold">▲ Perlu Cek (80-89%)</span>`;
+      } else {
+        elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center font-black text-sm";
+        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-rose-600 font-bold">■ Bermasalah (&lt;80%)</span>`;
+      }
     }
   }
 
   if (elDeviatedBatchVal) elDeviatedBatchVal.textContent = `${deviatedCount} Batch`;
   if (elDeviatedBatchSub) {
     if (deviatedCount === 0) {
-      elDeviatedBatchSub.textContent = "Nihil Deviasi • Semua Sempurna";
+      elDeviatedBatchSub.textContent = "Semua normal • Tidak ada masalah";
     } else {
       const first = deviatedList[0];
-      elDeviatedBatchSub.textContent = `${first.id || 'BAT'}: ${Number(first.yield || 0).toFixed(1)}% (${(first.reason || 'Deviasi').split('(')[0].trim()})`;
+      elDeviatedBatchSub.textContent = `${first.id || 'BAT'}: ${Number(first.yield || 0).toFixed(1)}% (${cleanReason(first.reason) || 'Perlu cek'})`;
     }
   }
 
@@ -2600,14 +3574,15 @@ function renderOwnerInventoryTable() {
   const tfoot = document.getElementById('ownerInventoryTableFoot');
   if (!tbody) return;
 
-  const products = (cycleData && cycleData.productsBreakdown && cycleData.productsBreakdown.length) 
-    ? cycleData.productsBreakdown 
-    : [
-      { key: "batagor", name: "Batagor Super", icon: "🥢", stokAwal: 40, masuk: 174, keluarJual: 140, keluarSampel: 5, sisaAkhir: 69, status: "Cocok ✓" },
-      { key: "pempek_lenjer", name: "Pempek Lenjer", icon: "🥟", stokAwal: 60, masuk: 196, keluarJual: 90, keluarSampel: 5, sisaAkhir: 161, status: "Cocok ✓" },
-      { key: "pempek_crispy", name: "Pempek Crispy", icon: "✨", stokAwal: 50, masuk: 158, keluarJual: 130, keluarSampel: 0, sisaAkhir: 78, status: "Cocok ✓" },
-      { key: "pempek_adaan", name: "Pempek Adaan", icon: "🧆", stokAwal: 60, masuk: 112, keluarJual: 120, keluarSampel: 5, sisaAkhir: 47, status: "Cocok ✓" }
-    ];
+  const products = (cycleData && Array.isArray(cycleData.productsBreakdown))
+    ? cycleData.productsBreakdown
+    : [];
+
+  if (products.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center text-slate-400">Belum ada pergerakan stok hari ini.</td></tr>`;
+    if (tfoot) tfoot.innerHTML = '';
+    return;
+  }
 
   let sumAwal = 0;
   let sumMasuk = 0;
@@ -2616,21 +3591,27 @@ function renderOwnerInventoryTable() {
   let sumAkhir = 0;
 
   tbody.innerHTML = products.map(p => {
-    sumAwal += p.stokAwal || 0;
-    sumMasuk += p.masuk || 0;
-    sumJual += p.keluarJual || 0;
-    sumSampel += p.keluarSampel || 0;
-    sumAkhir += p.sisaAkhir || 0;
+    const awal = Number(p.stokAwal) || 0;
+    const masuk = Number(p.masuk) || 0;
+    const jual = Number(p.keluarJual) || 0;
+    const sampel = Number(p.keluarSampel) || 0;
+    const akhir = Number(p.sisaAkhir) || 0;
+
+    sumAwal += awal;
+    sumMasuk += masuk;
+    sumJual += jual;
+    sumSampel += sampel;
+    sumAkhir += akhir;
 
     return `
       <tr class="hover:bg-slate-50 transition">
-        <td class="p-3.5 font-bold text-[#0F2C59]">${p.icon || '🍱'} ${p.name}</td>
-        <td class="p-3.5 text-center text-slate-500">${p.stokAwal}</td>
-        <td class="p-3.5 text-center font-bold text-emerald-600">+${p.masuk}</td>
-        <td class="p-3.5 text-center font-bold text-rose-600">-${p.keluarJual}</td>
-        <td class="p-3.5 text-center font-bold text-amber-600">${p.keluarSampel > 0 ? `-${p.keluarSampel}` : '0'}</td>
-        <td class="p-3.5 text-center font-black text-[#0F2C59]">${p.sisaAkhir} Pcs</td>
-        <td class="p-3.5 text-center"><span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">Cocok ✓</span></td>
+        <td class="p-3.5 font-bold text-[#0F2C59]">${escHtml(p.icon || '🍱')} ${escHtml(p.name)}</td>
+        <td class="p-3.5 text-center text-slate-500">${awal}</td>
+        <td class="p-3.5 text-center font-bold text-emerald-600">+${masuk}</td>
+        <td class="p-3.5 text-center font-bold text-rose-600">-${jual}</td>
+        <td class="p-3.5 text-center font-bold text-amber-600">${sampel > 0 ? `-${sampel}` : '0'}</td>
+        <td class="p-3.5 text-center font-black text-[#0F2C59]">${akhir} Pcs</td>
+        <td class="p-3.5 text-center"><span class="px-2 py-0.5 rounded-full ${akhir < 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'} text-[11px] font-bold">${akhir < 0 ? 'Minus!' : 'Cocok ✓'}</span></td>
       </tr>
     `;
   }).join('');
@@ -2644,7 +3625,7 @@ function renderOwnerInventoryTable() {
         <td class="p-3.5 text-center text-rose-700">-${sumJual}</td>
         <td class="p-3.5 text-center text-amber-700">-${sumSampel}</td>
         <td class="p-3.5 text-center text-[#0F2C59] font-black text-sm">${sumAkhir} Pcs</td>
-        <td class="p-3.5 text-center text-emerald-700">100% Klop</td>
+        <td class="p-3.5 text-center text-emerald-700">Total</td>
       </tr>
     `;
   }
@@ -2660,11 +3641,11 @@ function renderOwnerBatchTable(customBatches = null) {
   if (!records || records.length === 0) {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td colspan="9" class="p-8 text-center text-slate-400">
+      <td colspan="11" class="p-8 text-center text-slate-400">
         <div class="flex flex-col items-center justify-center gap-1.5">
           <span class="text-2xl">🍳</span>
-          <span class="font-bold text-slate-700 text-xs">Belum ada batch yang dimasak pada shift hari ini.</span>
-          <span class="text-[11px] text-slate-400">Karyawan dapur dapat mulai memasak batch pertama setelah toko dibuka.</span>
+          <span class="font-bold text-slate-700 text-xs">Belum ada batch yang dimasak pada periode ini.</span>
+          <span class="text-[11px] text-slate-400">Karyawan dapur dapat mulai memasak setelah toko dibuka.</span>
         </div>
       </td>
     `;
@@ -2675,24 +3656,31 @@ function renderOwnerBatchTable(customBatches = null) {
   records.forEach(b => {
     let badge = '';
     if (b.status === 'HIJAU') {
-      badge = '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">● Hijau (Aman)</span>';
+      badge = '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">● Bagus</span>';
     } else if (b.status === 'KUNING') {
-      badge = '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">▲ Kuning (Periksa)</span>';
+      badge = '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">▲ Perlu Cek</span>';
     } else {
-      badge = '<span class="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[11px] font-bold">■ Merah (Anomali)</span>';
+      badge = '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">■ Bermasalah</span>';
     }
+
+    const rejectVal = Number(b.rejectQty) || 0;
+    const rejectCell = rejectVal > 0
+      ? `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold text-[11px]">${rejectVal} Pcs</span>`
+      : `<span class="text-slate-300">0</span>`;
 
     const tr = document.createElement('tr');
     tr.className = "hover:bg-slate-50 transition";
     tr.innerHTML = `
-      <td class="p-3.5 font-mono font-bold text-slate-800">${b.id}</td>
-      <td class="p-3.5 text-slate-500">${b.time || ''}</td>
-      <td class="p-3.5 font-bold text-[#0F2C59]">${b.product || ''}</td>
-      <td class="p-3.5 text-slate-500">${b.usedBahan || ''}</td>
-      <td class="p-3.5 text-center text-slate-600">${b.target || 0}</td>
-      <td class="p-3.5 text-center font-bold text-slate-800">${b.actual || 0}</td>
-      <td class="p-3.5 text-center font-black ${b.yield >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${b.yield}%</td>
-      <td class="p-3.5 text-slate-600"><span class="bg-slate-100 px-2 py-1 rounded text-[11px] font-medium">${b.reason || '-'}</span></td>
+      <td class="p-3.5 font-mono font-bold text-slate-800">${escHtml(b.id)}</td>
+      <td class="p-3.5 text-slate-500">${escHtml(b.time || '')}</td>
+      <td class="p-3.5 text-slate-700 font-medium">${escHtml(b.operator || '-')}</td>
+      <td class="p-3.5 font-bold text-[#0F2C59]">${escHtml(b.product || '')}</td>
+      <td class="p-3.5 text-slate-500 max-w-xs truncate" title="${escHtml(b.usedBahan || '')}">${escHtml(b.usedBahan || '')}</td>
+      <td class="p-3.5 text-center text-slate-600">${Number(b.target) || 0}</td>
+      <td class="p-3.5 text-center font-bold text-slate-800">${Number(b.actual) || 0}</td>
+      <td class="p-3.5 text-center">${rejectCell}</td>
+      <td class="p-3.5 text-center font-black ${Number(b.yield) >= 90 ? 'text-emerald-600' : 'text-amber-600'}">${Number(b.yield) || 0}%</td>
+      <td class="p-3.5 text-slate-600"><span class="bg-slate-100 px-2 py-1 rounded text-[11px] font-medium">${escHtml(b.reason || '-')}</span></td>
       <td class="p-3.5 text-center">${badge}</td>
     `;
     tbody.appendChild(tr);
@@ -2711,7 +3699,7 @@ function drawChart(period = currentOwnerPeriod) {
   if (!width || !height || width <= 70) return;
   canvas.width = width * dpr;
   canvas.height = height * dpr;
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
   const data = getChartTrendData(period);
   if (!data.length) {
@@ -2719,7 +3707,7 @@ function drawChart(period = currentOwnerPeriod) {
     ctx.fillStyle = '#94a3b8';
     ctx.font = '13px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Belum ada batch di periode ini', width / 2, height / 2);
+    ctx.fillText('Belum ada data masak di periode ini', width / 2, height / 2);
     ctx.textAlign = 'left';
     return;
   }
@@ -2732,10 +3720,9 @@ function drawChart(period = currentOwnerPeriod) {
 
   const minY = 70;
   const maxY = 110;
-  const getY = val => pad.top + cHeight - ((val - minY) / (maxY - minY)) * cHeight;
-  const getX = idx => pad.left + (idx / Math.max(1, data.length - 1)) * cWidth;
+  const getY = val => pad.top + cHeight - ((Math.min(maxY, Math.max(minY, val)) - minY) / (maxY - minY)) * cHeight;
+  const getX = idx => data.length === 1 ? pad.left + cWidth / 2 : pad.left + (idx / (data.length - 1)) * cWidth;
 
-  // Grid
   ctx.textAlign = 'left';
   ctx.strokeStyle = '#e2e8f0';
   ctx.lineWidth = 1;
@@ -2751,7 +3738,6 @@ function drawChart(period = currentOwnerPeriod) {
     ctx.fillText(val + '%', 10, y + 4);
   });
 
-  // Target 90% Line
   const targetY = getY(90);
   ctx.save();
   ctx.setLineDash([5, 4]);
@@ -2763,26 +3749,25 @@ function drawChart(period = currentOwnerPeriod) {
   ctx.stroke();
   ctx.restore();
 
-  // Trend Line
-  ctx.strokeStyle = '#1E4E8C';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  data.forEach((pt, i) => {
-    const x = getX(i);
-    const y = getY(pt.yield);
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
+  if (data.length > 1) {
+    ctx.strokeStyle = '#1E4E8C';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    data.forEach((pt, i) => {
+      const x = getX(i);
+      const y = getY(pt.yield);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
 
-  // Area
-  ctx.lineTo(getX(data.length - 1), getY(minY));
-  ctx.lineTo(getX(0), getY(minY));
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(30, 78, 140, 0.08)';
-  ctx.fill();
+    ctx.lineTo(getX(data.length - 1), getY(minY));
+    ctx.lineTo(getX(0), getY(minY));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(30, 78, 140, 0.08)';
+    ctx.fill();
+  }
 
-  // Points
   data.forEach((pt, i) => {
     const x = getX(i);
     const y = getY(pt.yield);
@@ -2803,73 +3788,7 @@ function drawChart(period = currentOwnerPeriod) {
 
 // --- CSV Export (Filter Aware) ---
 function exportCSVData() {
-  window.location.href = `/api/reports/export-csv?period=${currentOwnerPeriod}`;
-}
-
-// --- Quick Navigation Jump ---
-function jumpToMockupView(view) {
-  if (!view) return;
-  if (view === 'login') {
-    logout();
-  } else if (view === 'kitchen_closed') {
-    setStoreOpenedState(false);
-    loginAs('karyawan');
-  } else if (view === 'kitchen_menu') {
-    setStoreOpenedState(true);
-    loginAs('karyawan');
-    document.getElementById('kStoreClosedState').classList.add('hidden');
-    document.getElementById('kStoreOpenState').classList.remove('hidden');
-    document.getElementById('stageSelectMenu').classList.remove('hidden');
-    document.getElementById('stageRunning').classList.add('hidden');
-    document.getElementById('stageFinish').classList.add('hidden');
-    document.getElementById('stageAllocate').classList.add('hidden');
-  } else if (view === 'kitchen_running') {
-    loginAs('karyawan');
-    document.getElementById('kStoreClosedState').classList.add('hidden');
-    document.getElementById('kStoreOpenState').classList.remove('hidden');
-    handleStartProduction();
-  } else if (view === 'kitchen_finish') {
-    loginAs('karyawan');
-    document.getElementById('kStoreClosedState').classList.add('hidden');
-    document.getElementById('kStoreOpenState').classList.remove('hidden');
-    handleStartProduction();
-    handleFinishCooking();
-  } else if (view === 'kitchen_allocate') {
-    loginAs('karyawan');
-    document.getElementById('kStoreClosedState').classList.add('hidden');
-    document.getElementById('kStoreOpenState').classList.remove('hidden');
-    handleStartProduction();
-    handleFinishCooking();
-    handleSaveYieldToAllocate();
-  } else if (view === 'kitchen_close_day') {
-    loginAs('karyawan');
-    document.getElementById('kStoreClosedState').classList.add('hidden');
-    document.getElementById('kStoreOpenState').classList.remove('hidden');
-    handleStartProduction();
-    handleFinishCooking();
-    handleSaveYieldToAllocate();
-    setTimeout(openCloseDayModal, 100);
-  } else if (view === 'owner_summary') {
-    loginAs('owner');
-    setOwnerTab('summary');
-  } else if (view === 'owner_import') {
-    loginAs('owner');
-    setOwnerTab('summary');
-    setTimeout(openImportRanduModal, 100);
-  } else if (view === 'owner_batches') {
-    loginAs('owner');
-    setOwnerTab('batches');
-  } else if (view === 'owner_inventory') {
-    loginAs('owner');
-    setOwnerTab('inventory');
-  } else if (view === 'owner_bom') {
-    loginAs('owner');
-    setOwnerTab('bom');
-  } else if (view === 'owner_sample') {
-    loginAs('owner');
-    setOwnerTab('summary');
-    setTimeout(openSpecialModal, 100);
-  }
+  window.location.href = `/api/reports/export-csv?period=${encodeURIComponent(currentOwnerPeriod)}`;
 }
 
 window.addEventListener('resize', () => {
@@ -2877,11 +3796,11 @@ window.addEventListener('resize', () => {
     closeOwnerMobileSidebar();
   }
   if (currentRole === 'owner') {
-    drawChart(7);
+    drawChart(currentOwnerPeriod);
   }
 });
 
-// Explicitly bind all UI event handlers to window
+// Explicitly bind core handlers to window
 window.selectRoleForLogin = selectRoleForLogin;
 window.backToRoleSelect = backToRoleSelect;
 window.appendPinDigit = appendPinDigit;
@@ -2892,14 +3811,8 @@ window.loginAs = loginAs;
 window.logout = logout;
 
 // =========================================================================
-// TAMBAHAN DASHBOARD OWNER: DETEKSI ANOMALI, TINDAK LANJUT, ANALISIS
-// KERUGIAN & PEMBARUAN OTOMATIS (logika sisi dashboard saja, tanpa
-// mengubah API / database)
+// DASHBOARD OWNER: PERLU PERHATIAN, TINDAK LANJUT, PARETO & AUTO-REFRESH
 // =========================================================================
-
-function escHtml(str) {
-  return String(str ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-}
 
 function formatRp(n) {
   const v = Math.round(Number(n) || 0);
@@ -2909,20 +3822,13 @@ function formatRp(n) {
 }
 
 function getCloseDayRecord() {
-  let closeRec = storeStatusData.closeDayRecord;
-  if (!closeRec) {
-    try {
-      const saved = localStorage.getItem('jeol_close_day_record');
-      if (saved) closeRec = JSON.parse(saved);
-    } catch {}
-  }
-  return closeRec;
+  return storeStatusData.closeDayRecord || null;
 }
 
 const RAG_STYLE = {
   hijau:  { dot: 'bg-emerald-500', text: 'text-emerald-700', soft: 'bg-emerald-50', label: 'Aman' },
-  kuning: { dot: 'bg-amber-500',   text: 'text-amber-700',   soft: 'bg-amber-50',   label: 'Waspada' },
-  merah:  { dot: 'bg-red-500',     text: 'text-red-700',     soft: 'bg-red-50',     label: 'Kritis' }
+  kuning: { dot: 'bg-amber-500',   text: 'text-amber-700',   soft: 'bg-amber-50',   label: 'Perlu Cek' },
+  merah:  { dot: 'bg-rose-500',    text: 'text-rose-700',    soft: 'bg-rose-50',    label: 'Bermasalah' }
 };
 
 function worstLevel(levels) {
@@ -2931,8 +3837,7 @@ function worstLevel(levels) {
   return 'hijau';
 }
 
-// --- Tanggal asli batch -----------------------------------------------------
-
+// --- Tanggal asli batch (WIB UTC+7 konsisten dengan server) ---
 const ID_MONTHS = ['jan', 'feb', 'mar', 'apr', 'mei', 'jun', 'jul', 'agu', 'sep', 'okt', 'nov', 'des'];
 const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -2942,15 +3847,16 @@ function parseIdDate(str) {
   const mon = m[2].slice(0, 3).toLowerCase();
   let mi = ID_MONTHS.indexOf(mon);
   if (mi < 0) mi = EN_MONTHS.indexOf(mon);
-  return mi < 0 ? null : new Date(Number(m[3]), mi, Number(m[1]));
+  return mi < 0 ? null : new Date(Date.UTC(Number(m[3]), mi, Number(m[1])));
 }
 
 function dateKey(d) {
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}`;
 }
 
-// Tanggal batch diambil dari ID (BAT-YYYYMMDD-NN), cadangan dari field date
 function getBatchDateKey(b) {
+  const explicit = String(b.dateKey || '');
+  if (/^\d{8}$/.test(explicit)) return explicit;
   const m = String(b.id || b.batchId || '').match(/(\d{8})/);
   if (m) return m[1];
   const d = parseIdDate(b.date);
@@ -2958,14 +3864,12 @@ function getBatchDateKey(b) {
 }
 
 function monthLabel(offset = 0, short = false) {
-  const now = new Date();
-  const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-  return d.toLocaleDateString('id-ID', short ? { month: 'short' } : { month: 'long', year: 'numeric' });
+  const wNow = getWibShiftedNow();
+  const d = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() + offset, 15));
+  return d.toLocaleDateString('id-ID', short ? { timeZone: 'Asia/Jakarta', month: 'short' } : { timeZone: 'Asia/Jakarta', month: 'long', year: 'numeric' });
 }
 
-// Data tren yield dari batch asli: per batch (hari ini) atau per hari (periode lain)
 function getChartTrendData(period = currentOwnerPeriod) {
-  // Panggilan lama drawChart(7) → ikuti periode yang sedang dipilih owner
   if (typeof period !== 'string') period = currentOwnerPeriod;
   const batches = getFilteredBatches(period);
   if (period === 'today') {
@@ -2976,19 +3880,19 @@ function getChartTrendData(period = currentOwnerPeriod) {
   const byDay = {};
   batches.forEach(b => {
     const k = getBatchDateKey(b);
+    if (!k) return;
     (byDay[k] = byDay[k] || []).push(b);
   });
   return Object.keys(byDay).sort().map(k => {
-    const d = new Date(Number(k.slice(0, 4)), Number(k.slice(4, 6)) - 1, Number(k.slice(6, 8)));
+    const d = new Date(Date.UTC(Number(k.slice(0, 4)), Number(k.slice(4, 6)) - 1, Number(k.slice(6, 8))));
     return {
-      date: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
-      yield: Math.round(weightedYield(byDay[k]) * 10) / 10
+      date: d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' }),
+      yield: Math.round((weightedYield(byDay[k]) || 0) * 10) / 10
     };
   });
 }
 
-// --- Helper data batch -------------------------------------------------------
-
+// --- Helper data batch ---
 function resolveProductKey(b) {
   if (b.productKey) return b.productKey;
   const lower = (b.product || '').toLowerCase();
@@ -3005,9 +3909,10 @@ function getHppPerPcs(productKey) {
   return Number(r?.estHpp) || Number(p?.estHpp) || 0;
 }
 
-// Kehilangan produksi satu batch (pcs & rupiah, berdasarkan HPP resep)
 function getBatchLoss(b) {
-  const pcs = Math.max(0, (Number(b.target) || 0) - (Number(b.actual) || 0));
+  const missingPcs = Math.max(0, (Number(b.target) || 0) - (Number(b.actual) || 0));
+  const rejectPcs = Number(b.rejectQty) || 0;
+  const pcs = Math.max(missingPcs, rejectPcs);
   return { pcs, rp: pcs * getHppPerPcs(resolveProductKey(b)) };
 }
 
@@ -3021,7 +3926,6 @@ function weightedYield(batches) {
   return t > 0 ? (a / t) * 100 : null;
 }
 
-// Kebutuhan bahan per 1 batch, diturunkan dari resep (BOM) aktif
 function getMaterialNeedPerBatch(materialName) {
   const keywords = ['tenggiri', 'kulit', 'tapioka', 'tahu', 'bumbu'];
   const lower = (materialName || '').toLowerCase();
@@ -3035,66 +3939,117 @@ function getMaterialNeedPerBatch(materialName) {
   return need || null;
 }
 
-// --- Penyimpanan tindak lanjut anomali ----------------------------------------
-// Disimpan di browser (localStorage). Bila nanti backend menyediakan endpoint,
-// cukup ganti isi load() / save() di objek ini.
+// --- Penyimpanan Tindak Lanjut (Tersinkron ke Backend / Cloudflare D1) ---
+async function fetchAnomalyActions() {
+  try {
+    const res = await apiFetch('/api/reports/anomaly-actions');
+    if (res.ok) {
+      const json = await res.json();
+      anomalyActionsCache = json.actions || {};
+    }
+  } catch (err) {
+    console.warn("Failed fetching anomaly actions:", err.message);
+  }
+}
+
 const AnomalyActionStore = {
-  KEY: 'jeol_owner_anomaly_actions',
   load() {
-    try { return JSON.parse(localStorage.getItem(this.KEY) || '{}') || {}; } catch { return {}; }
+    return anomalyActionsCache || {};
   },
-  save(map) {
-    try { localStorage.setItem(this.KEY, JSON.stringify(map)); } catch {}
+  async mark(anomaly, note) {
+    try {
+      const res = await apiFetch('/api/reports/anomaly-actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: anomaly.key,
+          note,
+          level: anomaly.level,
+          area: anomaly.area,
+          title: anomaly.title,
+          detail: anomaly.detail
+        })
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        anomalyActionsCache[anomaly.key] = json.record || {
+          key: anomaly.key,
+          note,
+          at: new Date().toISOString(),
+          level: anomaly.level,
+          area: anomaly.area,
+          title: anomaly.title,
+          detail: anomaly.detail
+        };
+        return true;
+      }
+      showToast('Gagal Menyimpan Catatan', json.message || 'Coba ulangi kembali.', 'warning');
+      return false;
+    } catch {
+      showToast('Koneksi Gagal', 'Tidak dapat menyimpan catatan ke server.', 'warning');
+      return false;
+    }
   },
-  mark(anomaly, note) {
-    const map = this.load();
-    map[anomaly.key] = {
-      key: anomaly.key, note, at: new Date().toISOString(),
-      level: anomaly.level, area: anomaly.area, title: anomaly.title, detail: anomaly.detail
-    };
-    this.save(map);
-  },
-  unmark(key) {
-    const map = this.load();
-    delete map[key];
-    this.save(map);
+  async unmark(key) {
+    try {
+      const res = await apiFetch(`/api/reports/anomaly-actions?key=${encodeURIComponent(key)}`, {
+        method: 'DELETE'
+      });
+      if (res.ok) {
+        delete anomalyActionsCache[key];
+        return true;
+      }
+    } catch {}
+    return false;
   }
 };
 
-/**
- * Deteksi anomali berbasis aturan + statistik sederhana.
- * Setiap anomali: { key, level: 'merah'|'kuning', area, title, detail, action?, handled? }
- */
+function handleAnomalyQuickAction(idx) {
+  const a = renderedAnomalies[idx];
+  if (!a || !a.action) return;
+  switch (a.action.id) {
+    case 'batches': setOwnerTab('batches'); break;
+    case 'inv_history': setOwnerInventorySubtab('history'); break;
+    case 'inv_finished': setOwnerInventorySubtab('finished'); break;
+    case 'import_randu': openImportRanduModal(); break;
+    case 'transfer': openTransferModal(); break;
+    case 'restock': openRestockModal(); break;
+    default: break;
+  }
+}
+
 function detectOwnerAnomalies(period = currentOwnerPeriod) {
   const list = [];
   const batches = getFilteredBatches(period);
-  const todayKey = dateKey(new Date());
+  const todayKey = getWibTodayDateKey();
 
-  // A. PRODUKSI: yield per batch + nilai kerugian
+  // A. PRODUKSI: keberhasilan masak & gagal/reject per batch
   const flaggedBatch = {};
   batches.forEach(b => {
     const y = Number(b.yield) || 0;
+    const rej = Number(b.rejectQty) || 0;
     const reason = cleanReason(b.reason);
     const loss = getBatchLoss(b);
     const rpText = loss.rp ? ` · rugi ≈ ${formatRp(loss.rp)}` : '';
+    const rejText = rej > 0 ? ` · ${rej} pcs gagal` : '';
     let item = null;
     if (y < 80) {
-      item = { level: 'merah', title: `${b.product} yield ${y}%`, detail: `${b.id} · ${reason || 'tanpa alasan'}${rpText}` };
-    } else if (y < 90) {
-      item = { level: 'kuning', title: `${b.product} yield ${y}%`, detail: `${b.id} · ${reason || 'tanpa alasan'}${rpText}` };
+      item = { level: 'merah', title: `${b.product} berhasil ${y}%`, detail: `${b.id} · ${reason || 'perlu cek'}${rejText}${rpText}` };
+    } else if (y < 90 || rej > 0) {
+      item = { level: 'kuning', title: `${b.product} berhasil ${y}%`, detail: `${b.id} · ${reason || 'perlu cek'}${rejText}${rpText}` };
     } else if (y > 105) {
-      item = { level: 'kuning', title: `${b.product} hasil lebih ${y}%`, detail: `${b.id} · melebihi target, cek ukuran/takaran` };
+      item = { level: 'kuning', title: `${b.product} hasil berlebih ${y}%`, detail: `${b.id} · melebihi target, cek timbangan` };
     }
     if (item) {
       item.key = `batch:${b.id}`;
       item.area = 'Produksi';
-      item.action = { label: 'Lihat batch', fn: "setOwnerTab('batches')" };
+      item.action = { label: 'Lihat batch', id: 'batches' };
       flaggedBatch[b.id] = item;
       list.push(item);
     }
   });
 
-  // B. PRODUKSI: outlier statistik (z-score yield dalam periode)
+  // B. PRODUKSI: outlier statistik
   if (batches.length >= 4) {
     const ys = batches.map(b => Number(b.yield) || 0);
     const mean = ys.reduce((a, v) => a + v, 0) / ys.length;
@@ -3106,124 +4061,125 @@ function detectOwnerAnomalies(period = currentOwnerPeriod) {
           if (flaggedBatch[b.id]) {
             flaggedBatch[b.id].detail += ' · di luar pola';
           } else {
-            list.push({ key: `outlier:${b.id}`, level: 'kuning', area: 'Produksi', title: `${b.product} di luar pola`, detail: `${b.id} · yield ${b.yield}% vs rata-rata ${mean.toFixed(1)}%`, action: { label: 'Lihat batch', fn: "setOwnerTab('batches')" } });
+            list.push({ key: `outlier:${b.id}`, level: 'kuning', area: 'Produksi', title: `${b.product} tidak biasa`, detail: `${b.id} · berhasil ${b.yield}% vs rata-rata ${mean.toFixed(1)}%`, action: { label: 'Lihat batch', id: 'batches' } });
           }
         }
       });
     }
   }
 
-  // C. PRODUKSI: penyebab yang berulang (muncul lagi → terbuka lagi)
+  // C. PRODUKSI: masalah yang terulang
   const reasonCount = {};
   batches.forEach(b => {
     const r = cleanReason(b.reason);
     if (r && !/^normal/i.test(r)) reasonCount[r] = (reasonCount[r] || 0) + 1;
   });
   Object.entries(reasonCount).forEach(([r, n]) => {
-    if (n >= 2) list.push({ key: `reason:${r}:${n}`, level: 'kuning', area: 'Produksi', title: `"${r}" terulang ${n}x`, detail: 'Masalah sama berulang, perlu tindakan akar masalah' });
+    if (n >= 2) list.push({ key: `reason:${r}:${n}`, level: 'kuning', area: 'Produksi', title: `"${r}" terulang ${n}x`, detail: 'Masalah sama terulang, perlu evaluasi dapur' });
   });
 
-  // D. PRODUKSI: tren yield menurun
+  // D. PRODUKSI: tren turun 3x berturut-turut
   const trend = getChartTrendData(period);
   if (trend.length >= 3) {
     const [a, b, c] = trend.slice(-3).map(p => p.yield);
     if (a > b && b > c && c < 90) {
-      list.push({ key: `trend:${trend[trend.length - 1].date}`, level: 'kuning', area: 'Produksi', title: 'Yield turun 3x berturut-turut', detail: `${a}% → ${b}% → ${c}%` });
+      list.push({ key: `trend:${trend[trend.length - 1].date}`, level: 'kuning', area: 'Produksi', title: 'Hasil masak turun 3x berturut-turut', detail: `${a}% → ${b}% → ${c}%` });
     }
   }
 
-  // E. NERACA STOK (siklus yang sedang berjalan = hari ini)
+  // E. ARUS STOK HARI INI
   if (cycleData && cycleData.masukProduksi !== undefined) {
     const todayOutput = batchesData.filter(b => getBatchDateKey(b) === todayKey).reduce((s, b) => s + (Number(b.actual) || 0), 0);
     const diffProd = todayOutput - (Number(cycleData.masukProduksi) || 0);
     if (diffProd !== 0 && todayOutput > 0) {
-      list.push({ key: `neraca:${todayKey}:${diffProd}`, level: 'merah', area: 'Stok', title: 'Produksi belum masuk neraca', detail: `Log batch hari ini ${todayOutput} pcs, neraca ${cycleData.masukProduksi} pcs (beda ${Math.abs(diffProd)})`, action: { label: 'Cek stok', fn: "setOwnerInventorySubtab('history')" } });
+      list.push({ key: `neraca:${todayKey}:${diffProd}`, level: 'merah', area: 'Stok', title: 'Hasil masak belum masuk hitungan', detail: `Masak hari ini ${todayOutput} pcs, tercatat ${cycleData.masukProduksi} pcs`, action: { label: 'Cek stok', id: 'inv_history' } });
     }
 
     const expected = (cycleData.stokAwal || 0) + (cycleData.masukProduksi || 0) - (cycleData.keluarPenjualanRandu || 0) - (cycleData.keluarSampel || 0);
     if (cycleData.sisaAkhirBuku !== undefined && expected !== cycleData.sisaAkhirBuku) {
-      list.push({ key: `rumus:${todayKey}`, level: 'merah', area: 'Stok', title: 'Rumus neraca tidak cocok', detail: `Hitungan ${expected} pcs, tercatat ${cycleData.sisaAkhirBuku} pcs` });
+      list.push({ key: `rumus:${todayKey}`, level: 'merah', area: 'Stok', title: 'Hitungan stok tidak cocok', detail: `Hitungan ${expected} pcs, tercatat ${cycleData.sisaAkhirBuku} pcs` });
     }
 
-    // Rincian per produk harus konsisten dengan total neraca
     const rows = Array.isArray(cycleData.productsBreakdown) ? cycleData.productsBreakdown : [];
     const negatives = rows.filter(p => Number(p.sisaAkhir) < 0);
     if (negatives.length) {
       list.push({
         key: `minus:${todayKey}:${negatives.map(p => p.key + p.sisaAkhir).join(',')}`,
         level: 'merah', area: 'Stok',
-        title: `Stok minus di ${negatives.length} produk`,
+        title: `Stok minus di ${negatives.length} menu`,
         detail: negatives.map(p => `${p.name} ${p.sisaAkhir}`).join(' · '),
-        action: { label: 'Cek stok', fn: "setOwnerInventorySubtab('history')" }
+        action: { label: 'Cek stok', id: 'inv_history' }
       });
     }
-    if (rows.length && cycleData.sisaAkhirBuku !== undefined) {
-      const sumRows = rows.reduce((s, p) => s + (Number(p.sisaAkhir) || 0), 0);
-      if (sumRows !== Number(cycleData.sisaAkhirBuku)) {
-        list.push({ key: `rincian:${todayKey}:${sumRows}`, level: 'merah', area: 'Stok', title: 'Rincian per produk ≠ total neraca', detail: `Jumlah per produk ${sumRows} pcs, total neraca ${cycleData.sisaAkhirBuku} pcs` });
-      }
-    }
 
-    // Stok di lokasi (freezer produk jadi + kedai) vs hitungan fisik neraca
     const locs = locationsData || {};
     const sumLoc = items => (items || []).reduce((s, i) => s + (Number(i.qty) || 0), 0);
     const locFreezer = sumLoc(locs.freezer_produk_jadi?.items);
     const locKedai = sumLoc(locs.kedai_outlet?.items);
     const fisik = Number(cycleData.totalFisikHitung ?? ((cycleData.sisaFisikKedai || 0) + (cycleData.sisaFisikFreezer || 0)));
-    if ((locFreezer || locKedai) && locFreezer + locKedai !== fisik) {
-      list.push({ key: `lokasi:${todayKey}:${locFreezer + locKedai}:${fisik}`, level: 'kuning', area: 'Stok', title: 'Stok per lokasi ≠ neraca', detail: `Lokasi ${locFreezer + locKedai} pcs (freezer ${locFreezer} · kedai ${locKedai}), neraca fisik ${fisik} pcs`, action: { label: 'Cek stok', fn: "setOwnerInventorySubtab('finished')" } });
+    if ((locFreezer || locKedai) && closeRecExistsAndClosed() && locFreezer + locKedai !== fisik) {
+      list.push({ key: `lokasi:${todayKey}:${locFreezer + locKedai}:${fisik}`, level: 'kuning', area: 'Stok', title: 'Stok gudang ≠ hitungan tutup toko', detail: `Total lokasi ${locFreezer + locKedai} pcs, hitung fisik ${fisik} pcs`, action: { label: 'Cek stok', id: 'inv_finished' } });
     }
 
     const closeRec = getCloseDayRecord();
-    const selisih = (!storeStatusData.isStoreOpened && closeRec) ? Number(closeRec.difference) || 0 : (Number(cycleData.selisih) || 0);
+    const selisih = (!storeStatusData.isStoreOpened && closeRec) ? Number(closeRec.difference) || 0 : 0;
     if (selisih !== 0) {
-      list.push({ key: `opname:${todayKey}:${selisih}`, level: Math.abs(selisih) > 5 ? 'merah' : 'kuning', area: 'Stok', title: `Selisih opname ${selisih > 0 ? '+' : ''}${selisih} pcs`, detail: 'Hitung fisik tidak sama dengan catatan buku' });
+      list.push({ key: `opname:${todayKey}:${selisih}`, level: Math.abs(selisih) > 5 ? 'merah' : 'kuning', area: 'Stok', title: `Selisih hitung tutup toko ${selisih > 0 ? '+' : ''}${selisih} pcs`, detail: 'Hitung fisik tidak sama dengan catatan stok' });
     }
 
     const jual = Number(cycleData.keluarPenjualanRandu) || 0;
     const sampel = Number(cycleData.keluarSampel) || 0;
     if (jual > 0 && sampel / jual > 0.05) {
-      list.push({ key: `sampel:${todayKey}`, level: 'kuning', area: 'Penjualan', title: `Sampel ${((sampel / jual) * 100).toFixed(1)}% dari penjualan`, detail: `${sampel} pcs tester vs ${jual} pcs terjual (batas 5%)` });
+      list.push({ key: `sampel:${todayKey}`, level: 'kuning', area: 'Penjualan', title: `Sampel ${((sampel / jual) * 100).toFixed(1)}% dari penjualan`, detail: `${sampel} pcs sampel vs ${jual} pcs terjual (batas 5%)` });
     }
     if ((Number(cycleData.masukProduksi) || 0) > 0 && jual === 0) {
-      list.push({ key: `randu:${todayKey}`, level: 'kuning', area: 'Penjualan', title: 'Penjualan Randu belum disinkron', detail: 'Ada produksi hari ini, tapi belum ada data kasir', action: { label: 'Sinkron', fn: 'openImportRanduModal()' } });
+      list.push({ key: `randu:${todayKey}`, level: 'kuning', area: 'Penjualan', title: 'Penjualan kasir belum di-upload', detail: 'Sudah ada masakan hari ini, upload CSV kasir jika sudah tutup', action: { label: 'Upload CSV', id: 'import_randu' } });
     }
   }
 
-  // F. STOK KEDAI: menu hampir habis
+  // F. STOK KEDAI (hanya muncul bila pernah ada isi/produksi agar 0 awal tidak mengganggu, atau bila <= 15 dan ada total produksi/stok freezer)
   const locs = locationsData || {};
   (locs.kedai_outlet?.items || []).forEach(i => {
-    if (Number(i.qty) <= 15) {
-      list.push({ key: `kedai:${i.name}:${i.qty}`, level: Number(i.qty) <= 5 ? 'merah' : 'kuning', area: 'Stok', title: `${i.name} sisa ${i.qty} pcs`, detail: 'Stok kedai di batas kritis (≤15)', action: { label: 'Transfer', fn: 'openTransferModal()' } });
+    const kQty = Number(i.qty) || 0;
+    const fQty = matchLocationQty(locs.freezer_produk_jadi?.items, null, i.name) || 0;
+    if (kQty <= 15 && (kQty > 0 || fQty > 0)) {
+      list.push({ key: `kedai:${i.name}:${kQty}`, level: kQty <= 5 ? 'merah' : 'kuning', area: 'Stok', title: `${i.name} sisa ${kQty} pcs`, detail: 'Stok di kedai menipis (≤15 pcs)', action: { label: 'Pindah stok', id: 'transfer' } });
     }
   });
 
-  // G. BAHAN BAKU: cukup untuk berapa batch
-  [...(locs.freezer_dapur?.items || []), ...(locs.gudang_kering?.items || [])].forEach(i => {
-    const need = getMaterialNeedPerBatch(i.name);
-    if (!need) return;
-    const qty = Number(i.qty) || 0;
-    const batchesLeft = qty / need;
-    if (batchesLeft < 2) {
-      list.push({
-        key: `bahan:${i.name}:${qty}`,
-        level: batchesLeft < 1 ? 'merah' : 'kuning',
-        area: 'Bahan',
-        title: `${i.name} ${qty} ${i.unit || ''}`.trim(),
-        detail: qty <= 0 ? 'Habis, dapur tidak bisa produksi' : batchesLeft < 1 ? 'Tidak cukup untuk 1 batch' : `Hanya cukup ±${Math.floor(batchesLeft)} batch`,
-        action: { label: 'Restock', fn: 'openRestockModal()' }
-      });
-    }
-  });
+  // G. BAHAN BAKU
+  const totalMaterialsAll = [...(locs.freezer_dapur?.items || []), ...(locs.gudang_kering?.items || [])];
+  const anyMaterialStarted = totalMaterialsAll.some(i => Number(i.qty) > 0) || (batches.length > 0);
+  if (anyMaterialStarted) {
+    totalMaterialsAll.forEach(i => {
+      const need = getMaterialNeedPerBatch(i.name);
+      if (!need) return;
+      const qty = Number(i.qty) || 0;
+      const batchesLeft = qty / need;
+      if (batchesLeft < 2) {
+        list.push({
+          key: `bahan:${i.name}:${qty}`,
+          level: batchesLeft < 1 ? 'merah' : 'kuning',
+          area: 'Bahan',
+          title: `${i.name} ${qty} ${i.unit || ''}`.trim(),
+          detail: qty <= 0 ? 'Habis, perlu belanja bahan' : batchesLeft < 1 ? 'Tidak cukup untuk 1 kali masak' : `Hanya cukup ±${Math.floor(batchesLeft)} kali masak`,
+          action: { label: 'Catat beli', id: 'restock' }
+        });
+      }
+    });
+  }
 
   const actions = AnomalyActionStore.load();
   list.forEach(a => { a.handled = actions[a.key] || null; });
   return list.sort((a, b) => (a.level === b.level ? 0 : a.level === 'merah' ? -1 : 1));
 }
 
-// --- Panel anomali: daftar terbuka + riwayat tindakan --------------------------
+function closeRecExistsAndClosed() {
+  return !storeStatusData.isStoreOpened && Boolean(getCloseDayRecord());
+}
 
-let currentAnomalyFilter = 'all'; // 'all' | 'merah' | 'kuning' | 'riwayat'
+// --- Panel Perlu Perhatian: Daftar Terbuka + Riwayat Tindakan ---
+let currentAnomalyFilter = 'all';
 let renderedAnomalies = [];
 let renderedHistory = [];
 
@@ -3234,7 +4190,7 @@ function setAnomalyFilter(f) {
 
 function formatActionTime(iso) {
   try {
-    return new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   } catch { return ''; }
 }
 
@@ -3250,11 +4206,11 @@ function renderOwnerAnomalies() {
   if (badge) {
     if (!open.length) {
       badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
-      badge.textContent = '✓ Tidak ada anomali';
+      badge.textContent = '✓ Semua aman';
     } else {
       const st = RAG_STYLE[nMerah ? 'merah' : 'kuning'];
-      badge.className = `text-[11px] font-bold px-2.5 py-0.5 rounded-full ${st.soft} ${st.text} border ${nMerah ? 'border-red-200' : 'border-amber-200'}`;
-      badge.textContent = [nMerah ? `${nMerah} Kritis` : '', nKuning ? `${nKuning} Waspada` : ''].filter(Boolean).join(' • ');
+      badge.className = `text-[11px] font-bold px-2.5 py-0.5 rounded-full ${st.soft} ${st.text} border ${nMerah ? 'border-rose-200' : 'border-amber-200'}`;
+      badge.textContent = [nMerah ? `${nMerah} Bermasalah` : '', nKuning ? `${nKuning} Perlu Cek` : ''].filter(Boolean).join(' • ');
     }
   }
 
@@ -3267,15 +4223,14 @@ function renderOwnerAnomalies() {
       : 'px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition font-bold';
   });
 
-  // Tampilan riwayat tindakan
   if (currentAnomalyFilter === 'riwayat') {
     renderedHistory = history;
     if (!history.length) {
       listEl.innerHTML = `
         <div class="p-6 text-center">
           <div class="text-2xl">📝</div>
-          <div class="font-bold text-slate-700 text-xs mt-1">Belum ada tindakan tercatat</div>
-          <div class="text-[11px] text-slate-400">Klik "✓ Tindak" pada anomali untuk mencatat penanganan.</div>
+          <div class="font-bold text-slate-700 text-xs mt-1">Belum ada catatan tindakan</div>
+          <div class="text-[11px] text-slate-400">Klik "Tindak" pada masalah untuk mencatat penanganannya.</div>
         </div>`;
       return;
     }
@@ -3293,8 +4248,8 @@ function renderOwnerAnomalies() {
             </div>
             <div class="text-xs text-slate-700 mt-1.5 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">${escHtml(h.note || '-')}</div>
             <div class="text-[11px] text-slate-400 mt-1">
-              ${formatActionTime(h.at)} ·
-              ${stillThere ? '<span class="text-amber-600 font-semibold">masalah masih terdeteksi</span>' : '<span class="text-emerald-600 font-semibold">sudah normal</span>'}
+              ${formatActionTime(h.at)} ${(h.handledBy || h.by) ? `oleh ${escHtml(h.handledBy || h.by)} ` : ''}·
+              ${stillThere ? '<span class="text-amber-600 font-semibold">masih terdeteksi</span>' : '<span class="text-emerald-600 font-semibold">sudah aman</span>'}
             </div>
           </div>
           <button onclick="reopenAnomaly(${idx})" class="shrink-0 text-[11px] font-bold px-2 py-1 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 transition">Buka lagi</button>
@@ -3303,7 +4258,6 @@ function renderOwnerAnomalies() {
     return;
   }
 
-  // Tampilan anomali terbuka
   const shown = currentAnomalyFilter === 'all' ? open : open.filter(a => a.level === currentAnomalyFilter);
   renderedAnomalies = shown;
 
@@ -3312,8 +4266,8 @@ function renderOwnerAnomalies() {
     listEl.innerHTML = `
       <div class="p-6 text-center">
         <div class="text-2xl">✅</div>
-        <div class="font-bold text-slate-700 text-xs mt-1">${open.length ? 'Tidak ada di kategori ini' : 'Tidak ada anomali terbuka'}</div>
-        <div class="text-[11px] text-slate-400">${nHandled ? `${nHandled} anomali sudah ditindak · lihat Riwayat` : 'Produksi, stok, dan bahan baku berjalan normal.'}</div>
+        <div class="font-bold text-slate-700 text-xs mt-1">${open.length ? 'Tidak ada di kategori ini' : 'Semua aman & terkendali'}</div>
+        <div class="text-[11px] text-slate-400">${nHandled ? `${nHandled} masalah sudah ditindak · cek tab Riwayat` : 'Produksi dan stok berjalan normal.'}</div>
       </div>`;
     return;
   }
@@ -3331,22 +4285,21 @@ function renderOwnerAnomalies() {
           <div class="text-[11px] text-slate-500 mt-0.5">${escHtml(a.detail)}</div>
         </div>
         <div class="flex flex-col sm:flex-row items-stretch gap-1.5 shrink-0">
-          ${a.action ? `<button onclick="${a.action.fn}" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition">${escHtml(a.action.label)} →</button>` : ''}
+          ${a.action ? `<button onclick="handleAnomalyQuickAction(${idx})" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 transition">${escHtml(a.action.label)} →</button>` : ''}
           <button onclick="openAnomalyActionModal(${idx})" class="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 transition">✓ Tindak</button>
         </div>
       </div>`;
   }).join('');
 }
 
-// --- Modal catat tindakan -------------------------------------------------------
-
+// --- Modal Catat Tindakan ---
 let pendingAnomalyAction = null;
 
 const ACTION_PRESETS = {
   Produksi: ['Karyawan sudah diarahkan', 'Resep/takaran dicek ulang', 'Komplain ke supplier'],
-  Stok: ['Sudah dicek fisik', 'Transfer stok dilakukan', 'Data dikoreksi tim'],
-  Bahan: ['Restock sudah dipesan', 'Restock sudah diterima'],
-  Penjualan: ['Data Randu sudah disinkron', 'Sampel sudah dikonfirmasi']
+  Stok: ['Sudah cek fisik langsung', 'Stok sudah dipindahkan', 'Data sudah dicek'],
+  Bahan: ['Sudah pesan bahan ke supplier', 'Bahan baru sudah datang'],
+  Penjualan: ['CSV kasir sudah di-upload', 'Sampel sudah dikonfirmasi']
 };
 
 function openAnomalyActionModal(idx) {
@@ -3361,7 +4314,7 @@ function openAnomalyActionModal(idx) {
   lvl.textContent = `${a.area} · ${st.label}`;
   const note = document.getElementById('anomalyActionNote');
   note.value = '';
-  document.getElementById('anomalyActionPresets').innerHTML = (ACTION_PRESETS[a.area] || []).concat(['Dicek, tidak masalah']).map(p =>
+  document.getElementById('anomalyActionPresets').innerHTML = (ACTION_PRESETS[a.area] || []).concat(['Sudah dicek, aman']).map(p =>
     `<button type="button" onclick="document.getElementById('anomalyActionNote').value=this.textContent" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200">${escHtml(p)}</button>`
   ).join('');
   document.getElementById('modalAnomalyAction').classList.remove('hidden');
@@ -3373,30 +4326,30 @@ function closeAnomalyActionModal() {
   pendingAnomalyAction = null;
 }
 
-function saveAnomalyAction() {
+async function saveAnomalyAction() {
   if (!pendingAnomalyAction) return;
   const note = document.getElementById('anomalyActionNote').value.trim();
   if (!note) {
     document.getElementById('anomalyActionNote').focus();
-    showToast('Catatan wajib diisi', 'Tulis singkat apa yang sudah dilakukan.', 'info');
+    showToast('Catatan Wajib Diisi', 'Tulis singkat tindakan yang sudah dilakukan.', 'warning');
     return;
   }
-  AnomalyActionStore.mark(pendingAnomalyAction, note);
   const title = pendingAnomalyAction.title;
+  const ok = await AnomalyActionStore.mark(pendingAnomalyAction, note);
+  if (!ok) return;
   closeAnomalyActionModal();
   renderOwnerAnalytics();
-  showToast('Tindakan tercatat', title, 'success');
+  showToast('Tindakan Tercatat', title, 'success');
 }
 
-function reopenAnomaly(idx) {
+async function reopenAnomaly(idx) {
   const h = renderedHistory[idx];
   if (!h) return;
-  AnomalyActionStore.unmark(h.key);
+  await AnomalyActionStore.unmark(h.key);
   renderOwnerAnalytics();
 }
 
-// --- Penyebab kerugian (Pareto) -------------------------------------------------
-
+// --- Penyebab Susut / Gagal Terbesar ---
 function renderOwnerPareto(batches) {
   const el = document.getElementById('ownerParetoList');
   if (!el) return;
@@ -3404,14 +4357,14 @@ function renderOwnerPareto(batches) {
   batches.forEach(b => {
     const loss = getBatchLoss(b);
     if (loss.pcs <= 0) return;
-    const r = cleanReason(b.reason) || 'Tanpa alasan';
-    const key = /^normal/i.test(r) ? 'Selisih kecil (normal)' : r;
+    const r = cleanReason(b.reason) || 'Tanpa catatan';
+    const key = /^normal/i.test(r) ? 'Susut wajar' : r;
     groups[key] = groups[key] || { reason: key, pcs: 0, rp: 0, n: 0 };
     groups[key].pcs += loss.pcs;
     groups[key].rp += loss.rp;
     groups[key].n += 1;
   });
-  const rows = Object.values(groups).sort((a, b) => b.rp - a.rp);
+  const rows = Object.values(groups).sort((a, b) => b.rp - a.rp || b.pcs - a.pcs);
   const total = rows.reduce((s, r) => s + r.rp, 0);
   const totalEl = document.getElementById('ownerParetoTotal');
   if (totalEl) {
@@ -3420,28 +4373,26 @@ function renderOwnerPareto(batches) {
   }
 
   if (!rows.length) {
-    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Tidak ada kehilangan produksi di periode ini.</div>`;
+    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Tidak ada produk gagal atau susut di periode ini.</div>`;
     return;
   }
   let cum = 0;
   el.innerHTML = rows.slice(0, 5).map((r, i) => {
-    const pct = (r.rp / total) * 100;
+    const pct = total > 0 ? (r.rp / total) * 100 : (100 / rows.length);
     cum += pct;
     return `
       <div>
         <div class="flex items-baseline justify-between gap-2 text-xs">
           <span class="font-semibold text-slate-700 truncate">${i + 1}. ${escHtml(r.reason)}</span>
-          <span class="font-bold text-slate-800 shrink-0">${formatRp(r.rp)}</span>
+          <span class="font-bold text-slate-800 shrink-0">${r.rp ? formatRp(r.rp) : `${r.pcs} pcs`}</span>
         </div>
         <div class="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden">
-          <div class="h-full rounded-full ${i === 0 ? 'bg-red-500' : 'bg-amber-400'}" style="width:${pct.toFixed(1)}%"></div>
+          <div class="h-full rounded-full ${i === 0 ? 'bg-rose-500' : 'bg-amber-400'}" style="width:${pct.toFixed(1)}%"></div>
         </div>
-        <div class="text-[10px] text-slate-400 mt-0.5">${r.pcs} pcs · ${r.n} batch · ${pct.toFixed(0)}% (kumulatif ${cum.toFixed(0)}%)</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">${r.pcs} pcs · ${r.n} batch · ${pct.toFixed(0)}% (total ${cum.toFixed(0)}%)</div>
       </div>`;
   }).join('');
 }
-
-// --- Prinsip "kesimpulan dulu": baris status keseluruhan --------------------------
 
 function getPeriodLoss(batches) {
   return batches.reduce((acc, b) => {
@@ -3466,35 +4417,33 @@ function renderOwnerVerdict(all, batches) {
   const nHandled = all.length - open.length;
   const loss = getPeriodLoss(batches);
 
-  let headline = 'Semua terkendali';
+  let headline = 'Semua operasional aman';
   let tone = { box: 'bg-emerald-50 border-emerald-200', icon: 'bg-emerald-500', btn: 'bg-emerald-600 hover:bg-emerald-700' };
   if (nMerah) {
-    headline = `${nMerah} masalah kritis perlu ditindak`;
-    tone = { box: 'bg-red-50 border-red-200', icon: 'bg-red-600', btn: 'bg-red-600 hover:bg-red-700' };
+    headline = `${nMerah} masalah serius perlu segera dicek`;
+    tone = { box: 'bg-rose-50 border-rose-200', icon: 'bg-rose-600', btn: 'bg-rose-600 hover:bg-rose-700' };
   } else if (nKuning) {
     headline = `${nKuning} hal perlu diperhatikan`;
     tone = { box: 'bg-amber-50 border-amber-200', icon: 'bg-amber-500', btn: 'bg-amber-600 hover:bg-amber-700' };
   }
 
   const sub = [];
-  if (nMerah && nKuning) sub.push(`+ ${nKuning} waspada`);
+  if (nMerah && nKuning) sub.push(`+ ${nKuning} perlu cek`);
   if (nHandled) sub.push(`${nHandled} sudah ditindak`);
-  sub.push(loss.rp ? `kehilangan produksi ${getPeriodShortLabel()} ≈ ${formatRp(loss.rp)}` : `tidak ada kehilangan produksi ${getPeriodShortLabel()}`);
+  sub.push(loss.rp ? `perkiraan rugi bahan ${getPeriodShortLabel()} ≈ ${formatRp(loss.rp)}` : `tidak ada kerugian bahan ${getPeriodShortLabel()}`);
 
   el.className = `rounded-3xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${tone.box}`;
   el.innerHTML = `
     <div class="flex items-center gap-3 min-w-0">
       <div class="w-11 h-11 rounded-2xl ${tone.icon} text-white flex items-center justify-center text-xl font-black shrink-0">${open.length ? '!' : '✓'}</div>
       <div class="min-w-0">
-        <div class="font-black text-slate-800 text-base sm:text-lg leading-tight">${headline}</div>
-        <div class="text-xs text-slate-600 mt-0.5">${sub.join(' · ')}</div>
+        <div class="font-black text-slate-800 text-base sm:text-lg leading-tight">${escHtml(headline)}</div>
+        <div class="text-xs text-slate-600 mt-0.5">${escHtml(sub.join(' · '))}</div>
       </div>
     </div>
     ${open.length ? `<button onclick="document.getElementById('ownerAnomalyPanel').scrollIntoView({behavior:'smooth', block:'start'})" class="text-xs font-bold px-4 py-2.5 rounded-xl text-white ${tone.btn} transition shrink-0 self-start sm:self-auto">Lihat &amp; tindak →</button>` : ''}
   `;
 }
-
-// --- Kartu kontrol: Kerugian, Bahan Baku, Penjualan & Sampel ------------------------
 
 function getMaterialCover() {
   const locs = locationsData || {};
@@ -3525,34 +4474,31 @@ function renderOwnerControlCards(all, batches) {
   const open = all.filter(a => !a.handled);
   const areaLevel = area => worstLevel(open.filter(a => a.area === area).map(a => a.level));
 
-  // Kerugian
   const loss = getPeriodLoss(batches);
   const lossLevel = batches.some(b => (Number(b.yield) || 0) < 80) ? 'merah' : loss.rp > 0 ? 'kuning' : 'hijau';
 
-  // Bahan baku
   const cover = getMaterialCover();
   const worst = cover[0];
   const nOk = cover.filter(m => m.batches >= 2).length;
 
-  // Penjualan & sampel
   const jual = Number(cycleData.keluarPenjualanRandu) || 0;
   const sampel = Number(cycleData.keluarSampel) || 0;
 
   const cards = [
     {
-      label: `Kerugian Produksi`, icon: '💸', level: lossLevel,
+      label: `Rugi Produk Gagal`, icon: '💸', level: lossLevel,
       value: loss.rp ? formatRp(loss.rp) : 'Rp0',
-      sub: loss.pcs ? `${loss.pcs} pcs hilang × HPP · ${loss.n} batch` : `Tidak ada kehilangan ${getPeriodShortLabel()}`
+      sub: loss.pcs ? `${loss.pcs} pcs gagal/susut · ${loss.n} batch` : `Tidak ada susut ${getPeriodShortLabel()}`
     },
     {
-      label: 'Bahan Baku', icon: '🌾', level: areaLevel('Bahan'),
-      value: worst ? `${formatBatchCount(worst.batches)} Batch` : '–',
-      sub: worst ? `Terendah: ${worst.name} · ${nOk} dari ${cover.length} bahan cukup ≥2 batch` : 'Data bahan belum tersedia'
+      label: 'Ketahanan Bahan Baku', icon: '🌾', level: areaLevel('Bahan'),
+      value: worst ? `${formatBatchCount(worst.batches)}x Masak` : '–',
+      sub: worst ? `Paling sedikit: ${worst.name} (${nOk}/${cover.length} aman)` : 'Data bahan belum ada'
     },
     {
-      label: 'Penjualan & Sampel', icon: '🧾', level: areaLevel('Penjualan'),
+      label: 'Terjual & Keluar Lain', icon: '🧾', level: areaLevel('Penjualan'),
       value: `${jual} Pcs`,
-      sub: `Terjual hari ini (Randu) · sampel ${sampel} pcs${jual ? ` (${((sampel / jual) * 100).toFixed(1)}%, batas 5%)` : ''}`
+      sub: `Terjual hari ini · keluar lain ${sampel} pcs`
     }
   ];
 
@@ -3562,10 +4508,10 @@ function renderOwnerControlCards(all, batches) {
       <div class="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm flex items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">${c.label}</span>
+            <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">${escHtml(c.label)}</span>
             <span class="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${st.soft} ${st.text}"><span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>${st.label}</span>
           </div>
-          <div class="text-2xl font-black ${c.level === 'merah' ? 'text-red-600' : 'text-[#0F2C59]'} mt-1">${escHtml(c.value)}</div>
+          <div class="text-2xl font-black ${c.level === 'merah' ? 'text-rose-600' : 'text-[#0F2C59]'} mt-1">${escHtml(c.value)}</div>
           <div class="text-xs text-slate-500 mt-1">${escHtml(c.sub)}</div>
         </div>
         <div class="w-10 h-10 rounded-2xl ${st.soft} flex items-center justify-center font-bold shrink-0">${c.icon}</div>
@@ -3573,14 +4519,12 @@ function renderOwnerControlCards(all, batches) {
   }).join('');
 }
 
-// --- Bahan baku: cukup untuk berapa batch -------------------------------------------
-
 function renderOwnerMaterialCover() {
   const el = document.getElementById('ownerMaterialCoverList');
   if (!el) return;
   const cover = getMaterialCover();
   if (!cover.length) {
-    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Data bahan baku belum tersedia.</div>`;
+    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Belum ada data bahan baku.</div>`;
     return;
   }
   el.innerHTML = cover.map(m => {
@@ -3590,24 +4534,27 @@ function renderOwnerMaterialCover() {
       <div>
         <div class="flex items-baseline justify-between gap-2 text-xs">
           <span class="font-semibold text-slate-700 truncate">${escHtml(m.name)}</span>
-          <span class="font-black ${st.text} shrink-0">${formatBatchCount(m.batches)} batch</span>
+          <span class="font-black ${st.text} shrink-0">${formatBatchCount(m.batches)}x masak</span>
         </div>
         <div class="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden">
           <div class="h-full rounded-full ${st.dot}" style="width:${width.toFixed(1)}%"></div>
         </div>
-        <div class="text-[10px] text-slate-400 mt-0.5">Sisa ${m.qty.toLocaleString('id-ID')} ${escHtml(m.unit)} · butuh ${m.need.toLocaleString('id-ID')} ${escHtml(m.unit)} per batch</div>
+        <div class="text-[10px] text-slate-400 mt-0.5">Sisa ${m.qty.toLocaleString('id-ID')} ${escHtml(m.unit)} · butuh ${m.need.toLocaleString('id-ID')} ${escHtml(m.unit)} per resep</div>
       </div>`;
   }).join('');
 }
-
-// --- Kondisi per produk -------------------------------------------------------------
 
 function matchLocationQty(items, productKey, productName) {
   const kw = { batagor: 'batagor', pempek_crispy: 'crispy', pempek_adaan: 'adaan', pempek_lenjer: 'lenjer' }[productKey]
     || String(productName || '').toLowerCase().split(' ').pop();
   const list = items || [];
-  let found = list.find(i => (i.name || '').toLowerCase().includes(kw));
-  // "Pempek Fresh" di kedai = Pempek Lenjer
+  let found = null;
+  if (productKey) {
+    found = list.find(i => i.productKey === productKey);
+  }
+  if (!found && kw) {
+    found = list.find(i => (i.name || '').toLowerCase().includes(kw));
+  }
   if (!found && productKey === 'pempek_lenjer') {
     found = list.find(i => /^pempek fresh/i.test(i.name || ''));
   }
@@ -3620,11 +4567,11 @@ function renderOwnerProductTable(batches) {
   const locs = locationsData || {};
   const breakdown = Array.isArray(cycleData.productsBreakdown) ? cycleData.productsBreakdown : [];
 
-  const keys = new Set([...breakdown.map(p => p.key), ...batches.map(resolveProductKey)]);
+  const keys = new Set([...Object.keys(recipesData || {}), ...breakdown.map(p => p.key), ...batches.map(resolveProductKey)]);
   const rows = [...keys].filter(Boolean).map(key => {
     const pb = breakdown.find(p => p.key === key);
     const list = batches.filter(b => resolveProductKey(b) === key);
-    const name = pb?.name || list[0]?.product || productsData[key]?.name || key;
+    const name = recipesData[key]?.name || pb?.name || list[0]?.product || productsData[key]?.name || key;
     return {
       key, name,
       n: list.length,
@@ -3636,44 +4583,42 @@ function renderOwnerProductTable(batches) {
     };
   });
 
-  // Yang paling bermasalah di atas: stok minus / yield rendah / kerugian terbesar
   rows.forEach(r => {
     const levels = [];
     if (r.buku !== null && r.buku < 0) levels.push('merah');
     if (r.y !== null) levels.push(r.y < 80 ? 'merah' : r.y < 90 || r.y > 105 ? 'kuning' : 'hijau');
-    if (r.kedai !== null && r.kedai <= 15) levels.push(r.kedai <= 5 ? 'merah' : 'kuning');
+    if (r.kedai !== null && r.kedai <= 15 && (r.kedai > 0 || (r.freezer || 0) > 0)) {
+      levels.push(r.kedai <= 5 ? 'merah' : 'kuning');
+    }
     r.level = worstLevel(levels);
   });
   const rank = { merah: 0, kuning: 1, hijau: 2 };
   rows.sort((a, b) => rank[a.level] - rank[b.level] || b.rp - a.rp);
 
   if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Belum ada data produk.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="p-8 text-center text-slate-400 text-xs">Belum ada data menu.</td></tr>`;
     return;
   }
 
-  const num = (v, warn) => v === null ? '<span class="text-slate-300">–</span>' : `<span class="${warn ? 'text-red-600 font-black' : ''}">${v}</span>`;
+  const num = (v, warn) => v === null ? '<span class="text-slate-300">–</span>' : `<span class="${warn ? 'text-rose-600 font-black' : ''}">${v}</span>`;
   tbody.innerHTML = rows.map(r => {
     const st = RAG_STYLE[r.level];
-    const yClass = r.y === null ? 'text-slate-300' : r.y < 80 ? 'text-red-600' : (r.y < 90 || r.y > 105) ? 'text-amber-600' : 'text-emerald-600';
+    const yClass = r.y === null ? 'text-slate-300' : r.y < 80 ? 'text-rose-600' : (r.y < 90 || r.y > 105) ? 'text-amber-600' : 'text-emerald-600';
     return `
       <tr class="hover:bg-slate-50 transition">
         <td class="p-3.5 font-bold text-[#0F2C59]">${escHtml(r.name)}</td>
         <td class="p-3.5 text-center text-slate-600">${r.n}</td>
         <td class="p-3.5 text-center font-black ${yClass}">${r.y === null ? '–' : r.y.toFixed(1) + '%'}</td>
-        <td class="p-3.5 text-right font-bold ${r.rp ? 'text-red-600' : 'text-slate-300'}">${r.rp ? formatRp(r.rp) : '–'}</td>
+        <td class="p-3.5 text-right font-bold ${r.rp ? 'text-rose-600' : 'text-slate-300'}">${r.rp ? formatRp(r.rp) : '–'}</td>
         <td class="p-3.5 text-center">${num(r.buku, r.buku !== null && r.buku < 0)}</td>
-        <td class="p-3.5 text-center">${num(r.kedai, r.kedai !== null && r.kedai <= 5)}</td>
+        <td class="p-3.5 text-center">${num(r.kedai, r.kedai !== null && r.kedai > 0 && r.kedai <= 5)}</td>
         <td class="p-3.5 text-center">${num(r.freezer, false)}</td>
         <td class="p-3.5 text-center"><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${st.soft} ${st.text}"><span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>${st.label}</span></td>
       </tr>`;
   }).join('');
 }
 
-// --- Kalimat kesimpulan untuk grafik & Pareto --------------------------------------
-
 function renderOwnerInsights(batches) {
-  // Grafik tren
   const chartEl = document.getElementById('chartTrendInsight');
   if (chartEl) {
     const trend = getChartTrendData(currentOwnerPeriod);
@@ -3684,13 +4629,13 @@ function renderOwnerInsights(batches) {
       const below = trend.filter(t => t.yield < 90).length;
       const last3 = ys.slice(-3);
       if (last3.length === 3 && last3[0] > last3[1] && last3[1] > last3[2] && last3[2] < 90) {
-        text = `Yield turun 3 kali berturut-turut: ${last3.map(v => v + '%').join(' → ')}. Cek penyebab di daftar anomali.`;
+        text = `Hasil masak turun 3 kali berturut-turut: ${last3.map(v => v + '%').join(' → ')}. Cek catatan masalah di atas.`;
         cls = 'bg-amber-50 text-amber-800';
       } else if (below) {
-        text = `${below} dari ${trend.length} titik di bawah target 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
+        text = `${below} dari ${trend.length} titik di bawah batas bagus 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
         cls = 'bg-amber-50 text-amber-800';
       } else {
-        text = `Semua titik di atas target 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
+        text = `Semua masakan bagus di atas 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
         cls = 'bg-emerald-50 text-emerald-800';
       }
     }
@@ -3698,14 +4643,13 @@ function renderOwnerInsights(batches) {
     chartEl.className = `${text ? '' : 'hidden '}mt-3 text-xs font-semibold px-3 py-2 rounded-xl ${cls}`;
   }
 
-  // Pareto
   const parEl = document.getElementById('ownerParetoInsight');
   if (parEl) {
     const groups = {};
     batches.forEach(b => {
       const l = getBatchLoss(b);
       if (l.rp <= 0) return;
-      const r = cleanReason(b.reason) || 'Tanpa alasan';
+      const r = cleanReason(b.reason) || 'Tanpa catatan';
       if (/^normal/i.test(r)) return;
       groups[r] = (groups[r] || 0) + l.rp;
     });
@@ -3718,13 +4662,12 @@ function renderOwnerInsights(batches) {
       for (const [, v] of sorted) { cum += v; n += 1; if (cum / total >= 0.7) break; }
       parEl.textContent = n === 1
         ? `Prioritas: atasi "${sorted[0][0]}" — menyumbang ${Math.round((sorted[0][1] / total) * 100)}% kerugian.`
-        : `Prioritas: atasi ${n} penyebab teratas — menyumbang ${Math.round((cum / total) * 100)}% kerugian.`;
+        : `Prioritas: atasi ${n} penyebab terbesar — menyumbang ${Math.round((cum / total) * 100)}% kerugian.`;
       parEl.classList.remove('hidden');
     }
   }
 }
 
-// Dipanggil setiap kali KPI owner dirender ulang
 function renderOwnerAnalytics(batches = null) {
   const list = batches || getFilteredBatches(currentOwnerPeriod);
   const all = detectOwnerAnomalies();
@@ -3737,8 +4680,7 @@ function renderOwnerAnalytics(batches = null) {
   renderOwnerInsights(list);
 }
 
-// --- Pembaruan otomatis (real-time) -------------------------------------------------
-// Data owner diambil ulang tiap 15 detik dan setiap kali tab dibuka kembali.
+// --- Auto-Refresh Real-time Owner ---
 const OWNER_REFRESH_MS = 15000;
 let ownerRefreshTimer = null;
 let ownerRefreshing = false;
@@ -3750,7 +4692,7 @@ function renderOwnerShiftPill() {
   pill.className = opened
     ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1.5'
     : 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1.5';
-  pill.innerHTML = `<span class="w-2 h-2 rounded-full ${opened ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span><span>${opened ? 'Shift Aktif' : 'Shift Ditutup'}</span>`;
+  pill.innerHTML = `<span class="w-2 h-2 rounded-full ${opened ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span><span>${opened ? 'Shift Aktif' : 'Shift Tutup'}</span>`;
 }
 
 async function refreshOwnerData() {
@@ -3758,10 +4700,14 @@ async function refreshOwnerData() {
   ownerRefreshing = true;
   const ind = document.getElementById('ownerLastUpdated');
   try {
-    await fetchStoreStatus();
-    await fetchInventorySummary();
-    await fetchBatches();
-    if (typeof fetchMaterialLogs === 'function') await fetchMaterialLogs();
+    await Promise.all([
+      fetchStoreStatus(),
+      fetchMasterData(),
+      fetchInventorySummary(),
+      fetchBatches(),
+      fetchMaterialLogs(),
+      fetchAnomalyActions()
+    ]);
     renderOwnerStoreStatus();
     renderOwnerShiftPill();
     updateCycleDOM();
@@ -3770,7 +4716,7 @@ async function refreshOwnerData() {
     renderOwnerInventoryTable();
     renderMultiLocationCards();
     drawChart(currentOwnerPeriod);
-    if (ind) ind.textContent = `Diperbarui ${new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    if (ind) ind.textContent = `Diperbarui ${new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   } catch (err) {
     if (ind) ind.textContent = 'Gagal memperbarui, mencoba lagi…';
   } finally {
@@ -3781,7 +4727,7 @@ async function refreshOwnerData() {
 function startOwnerAutoRefresh() {
   stopOwnerAutoRefresh();
   ownerRefreshTimer = setInterval(() => {
-    if (!document.hidden) refreshOwnerData();
+    if (!document.hidden && currentRole === 'owner') refreshOwnerData();
   }, OWNER_REFRESH_MS);
 }
 
@@ -3794,7 +4740,10 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && currentRole === 'owner') refreshOwnerData();
 });
 
+// Explicitly bind all UI event handlers to window
+window.showConfirmModal = showConfirmModal;
 window.setAnomalyFilter = setAnomalyFilter;
+window.handleAnomalyQuickAction = handleAnomalyQuickAction;
 window.openAnomalyActionModal = openAnomalyActionModal;
 window.closeAnomalyActionModal = closeAnomalyActionModal;
 window.saveAnomalyAction = saveAnomalyAction;
@@ -3805,7 +4754,9 @@ window.setOwnerTab = setOwnerTab;
 window.toggleOwnerMobileSidebar = toggleOwnerMobileSidebar;
 window.closeOwnerMobileSidebar = closeOwnerMobileSidebar;
 window.handleBukaToko = handleBukaToko;
+window.renderKitchenMenuCards = renderKitchenMenuCards;
 window.filterKitchenCategory = filterKitchenCategory;
+window.selectMenuCard = selectMenuCard;
 window.handleSelectMenu = selectMenuCard;
 window.handleBatchStepper = modifyManualTarget;
 window.handleStartProduction = handleStartProduction;
@@ -3830,20 +4781,16 @@ window.triggerRanduFileInput = triggerRanduFileInput;
 window.resetRanduFileInput = resetRanduFileInput;
 window.handleRanduFileSelect = handleRanduFileSelect;
 window.handleRanduFileDrop = handleRanduFileDrop;
-window.loadSampleRanduData = loadSampleRanduData;
 window.processImportRandu = processImportRandu;
 window.processRanduImport = processImportRandu;
 window.exportCSVData = exportCSVData;
 window.toggleReasonPill = toggleReasonPill;
 window.filterOwnerBatches = setOwnerPeriodFilter;
-window.setScreenSimulation = setScreenSimulation;
-window.jumpToMockupView = jumpToMockupView;
 window.showToast = showToast;
 window.getStoreOpenedState = getStoreOpenedState;
 window.setStoreOpenedState = setStoreOpenedState;
 window.renderKitchenStoreState = renderKitchenStoreState;
 window.renderKitchenStockStatus = renderKitchenStockStatus;
-window.selectMenuCard = selectMenuCard;
 window.renderOwnerStoreStatus = renderOwnerStoreStatus;
 window.renderOwnerKpiCards = renderOwnerKpiCards;
 window.renderOwnerInventoryTable = renderOwnerInventoryTable;
@@ -3875,4 +4822,25 @@ window.renderMultiLocationCards = renderMultiLocationCards;
 window.renderMaterialLogs = renderMaterialLogs;
 window.toggleInventoryDropdown = toggleInventoryDropdown;
 window.setOwnerInventorySubtab = setOwnerInventorySubtab;
+window.fetchAndRenderUsers = fetchAndRenderUsers;
+window.handleCreateUserAccount = handleCreateUserAccount;
+window.handleResetUserPin = handleResetUserPin;
+window.handleDeleteUserAccount = handleDeleteUserAccount;
+window.copyGeneratedPin = copyGeneratedPin;
+window.showLoginScreenStep = showLoginScreenStep;
+window.togglePasswordVisibility = togglePasswordVisibility;
+window.showForgotPasswordHelp = showForgotPasswordHelp;
+window.openForgotPasswordModal = openForgotPasswordModal;
+window.closeForgotPasswordModal = closeForgotPasswordModal;
+window.handleResetPasswordWithRecovery = handleResetPasswordWithRecovery;
+window.finishForgotPasswordFlow = finishForgotPasswordFlow;
+window.copyRecoveryCode = copyRecoveryCode;
+window.handlePasswordLogin = handlePasswordLogin;
+window.handleLockDevice = handleLockDevice;
+window.fetchAndRenderTrustedDevices = fetchAndRenderTrustedDevices;
+window.handleRevokeDevice = handleRevokeDevice;
+window.openOwnerCredentialsModal = openOwnerCredentialsModal;
+window.closeOwnerCredentialsModal = closeOwnerCredentialsModal;
+window.handleUpdateOwnerCredentials = handleUpdateOwnerCredentials;
+window.handleRegenerateRecoveryCode = handleRegenerateRecoveryCode;
 

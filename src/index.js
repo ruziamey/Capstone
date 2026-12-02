@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 
 import { authRouter } from "./routes/auth.js";
+import { usersRouter } from "./routes/users.js";
 import { masterRouter } from "./routes/master.js";
 import { inventoryRouter } from "./routes/inventory.js";
 import { productionRouter } from "./routes/production.js";
@@ -13,7 +14,30 @@ const app = new Hono();
 
 // Global Middlewares
 app.use("*", logger());
-app.use("*", cors());
+
+// Strict same-origin / allowlisted CORS
+app.use("/api/*", async (c, next) => {
+  const allowedOrigin = c.env?.ALLOWED_ORIGIN || new URL(c.req.url).origin;
+  const corsMiddleware = cors({
+    origin: (origin) => (origin === allowedOrigin ? origin : ""),
+    credentials: true,
+    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowHeaders: ["Content-Type"]
+  });
+  return corsMiddleware(c, next);
+});
+
+// Security headers & no-store caching on API responses
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("X-Frame-Options", "DENY");
+  c.header("Referrer-Policy", "same-origin");
+  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (c.req.path.startsWith("/api/")) {
+    c.header("Cache-Control", "no-store, no-cache, must-revalidate");
+  }
+});
 
 // Health check
 app.get("/health", (c) => {
@@ -27,6 +51,7 @@ app.get("/health", (c) => {
 
 // API Routes
 app.route("/api/auth", authRouter);
+app.route("/api/users", usersRouter);
 app.route("/api/master", masterRouter);
 app.route("/api/inventory", inventoryRouter);
 app.route("/api/production", productionRouter);

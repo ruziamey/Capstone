@@ -1,11 +1,13 @@
-// routes/inventory.js
+// routes/inventory.js - Multi-location stock, restock, transfer & sales sync with RBAC
 import { Hono } from "hono";
 import { store } from "../db/store.js";
+import { requireAuth } from "../middleware/auth.js";
 
 export const inventoryRouter = new Hono();
 
-// Get multi-location balances & full closed-loop inventory cycle
-inventoryRouter.get("/summary", (c) => {
+// Summary readable by both Karyawan (stock cards) & Owner
+inventoryRouter.get("/summary", requireAuth(["karyawan", "owner"]), async (c) => {
+  await store.load(c.env);
   return c.json({
     success: true,
     cycle: store.cycle,
@@ -13,56 +15,57 @@ inventoryRouter.get("/summary", (c) => {
   });
 });
 
-// Record special sample/tester outflow
-inventoryRouter.post("/sample", async (c) => {
+// Outflow & stock mutations restricted to Owner / Finance
+inventoryRouter.post("/sample", requireAuth(["owner"]), async (c) => {
   try {
     const body = await c.req.json();
-    const result = store.recordSample(body);
+    const user = c.get("user");
+    const result = await store.recordSample(body, user, c.env);
     return c.json(result);
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Import Randu POS sales data to sync outflow without double input
-inventoryRouter.post("/import-randu", async (c) => {
+inventoryRouter.post("/import-randu", requireAuth(["owner"]), async (c) => {
   try {
     let items = null;
     try {
       const body = await c.req.json();
       if (body && Array.isArray(body.items)) items = body.items;
     } catch {}
-    const result = store.importRanduSales(items);
-    return c.json(result);
-  } catch (err) {
-    return c.json({ success: false, message: err.message }, 500);
-  }
-});
-
-// Record raw material incoming restock from supplier
-inventoryRouter.post("/restock", async (c) => {
-  try {
-    const body = await c.req.json();
-    const result = store.restockMaterial(body);
+    const user = c.get("user");
+    const result = await store.importRanduSales(items, user, c.env);
     return c.json(result);
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Transfer finished products between locations (e.g. Freezer -> Kedai)
-inventoryRouter.post("/transfer", async (c) => {
+inventoryRouter.post("/restock", requireAuth(["owner"]), async (c) => {
   try {
     const body = await c.req.json();
-    const result = store.transferStock(body);
+    const user = c.get("user");
+    const result = await store.restockMaterial(body, user, c.env);
     return c.json(result);
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
 });
 
-// Get material audit & mutation history logs
-inventoryRouter.get("/material-logs", (c) => {
+inventoryRouter.post("/transfer", requireAuth(["owner"]), async (c) => {
+  try {
+    const body = await c.req.json();
+    const user = c.get("user");
+    const result = await store.transferStock(body, user, c.env);
+    return c.json(result);
+  } catch (err) {
+    return c.json({ success: false, message: err.message }, 400);
+  }
+});
+
+inventoryRouter.get("/material-logs", requireAuth(["owner"]), async (c) => {
+  await store.load(c.env);
   return c.json({
     success: true,
     logs: store.getMaterialLogs()
