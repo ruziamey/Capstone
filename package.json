@@ -8,7 +8,8 @@
     "start": "node src/local-server.js",
     "dev": "node src/local-server.js",
     "dev:cf": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "deploy:pages": "wrangler pages deploy --cwd pages-gateway --branch main"
   },
   "keywords": [
     "jeol-food",

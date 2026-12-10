@@ -45,3 +45,40 @@ export function getWibMonthInfo(offsetMonths = 0) {
     shortLabel: `${MONTHS_SHORT[d.getUTCMonth()]} ${y}`
   };
 }
+
+export function parseDateKeyToUtcMs(dateKey) {
+  const clean = String(dateKey || "").trim();
+  if (!/^\d{8}$/.test(clean)) return null;
+  const y = Number(clean.slice(0, 4));
+  const m = Number(clean.slice(4, 6)) - 1;
+  const d = Number(clean.slice(6, 8));
+  return Date.UTC(y, m, d);
+}
+
+export function formatUtcMsToDateKey(ms) {
+  const d = new Date(ms);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}${m}${day}`;
+}
+
+export function addDaysToDateKey(dateKey, days = 30) {
+  const baseMs = parseDateKeyToUtcMs(dateKey) ?? parseDateKeyToUtcMs(getWibDateKey());
+  const offset = Math.round(Number(days) || 0) * 86400000;
+  return formatUtcMsToDateKey(baseMs + offset);
+}
+
+export function formatDateKeyShort(dateKey) {
+  const ms = parseDateKeyToUtcMs(dateKey);
+  if (ms === null) return String(dateKey || "-");
+  const d = new Date(ms);
+  return `${d.getUTCDate()} ${MONTHS_SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+export function diffDaysDateKeys(fromKey, toKey) {
+  const fromMs = parseDateKeyToUtcMs(fromKey);
+  const toMs = parseDateKeyToUtcMs(toKey);
+  if (fromMs === null || toMs === null) return 0;
+  return Math.round((toMs - fromMs) / 86400000);
+}

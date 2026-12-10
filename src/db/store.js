@@ -9,6 +9,7 @@ import {
   createEmptyCycle
 } from "./initial-data.js";
 import {
+  WEAK_PINS,
   randomHex,
   generateFourDigitPin,
   generateRecoveryCode,
@@ -16,6 +17,8 @@ import {
   sha256Hex,
   hashPin,
   verifyPin,
+  encryptPin,
+  decryptPin,
   createSignedCookie,
   verifySignedCookie,
   sanitizeText,
@@ -26,10 +29,13 @@ import {
   getWibDateKey,
   getWibShortDate,
   getWibTimeStr,
-  getWibMonthInfo
+  getWibMonthInfo,
+  addDaysToDateKey,
+  formatDateKeyShort,
+  diffDaysDateKeys
 } from "../utils/time.js";
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days ("Ingat perangkat ini")
 const MAX_LOGIN_FAILS = 5;
@@ -133,8 +139,7 @@ class JeolStore {
     const initPin = sanitizeText(getEnvValue(env, "INITIAL_OWNER_PIN"), 10) || "8888";
 
     if (!Array.isArray(this.users) || this.users.length === 0) {
-      const salt = randomHex(16);
-      const pinHash = await hashPin(initPin, salt, this.sessionSecret);
+      const { salt, pinHash, pinEncrypted } = await this.buildPinCredentials(initPin, this.sessionSecret);
       const pwSalt = randomHex(16);
       const passwordHash = await hashPin(initPw, pwSalt, this.sessionSecret);
       this.users = [
@@ -149,6 +154,7 @@ class JeolStore {
           recoveryCodeSalt: "",
           pinHash,
           pinSalt: salt,
+          pinEncrypted,
           active: true,
           mustRotatePin: initPin === "8888",
           mustChangePassword: initPw === "jeol2026",
@@ -175,13 +181,54 @@ class JeolStore {
           u.recoveryCodeSalt = "";
           changed = true;
         }
+        if (u.pinEncrypted === undefined) {
+          u.pinEncrypted = "";
+          changed = true;
+        }
       });
     }
     if (!this.trustedDevices || typeof this.trustedDevices !== "object") {
       this.trustedDevices = {};
       changed = true;
     }
+    if (Array.isArray(this.batches)) {
+      this.batches.forEach((b) => {
+        if (this.normalizeBatchStockFields(b)) changed = true;
+      });
+    }
     if (changed) this.saveLocalDisk();
+  }
+
+  normalizeBatchStockFields(b) {
+    if (!b || typeof b !== "object") return false;
+    let dirty = false;
+    const prod = this.products?.[b.productKey];
+    const dateKey = this.getBatchDateKey(b) || getWibDateKey();
+    if (!b.dateKey) {
+      b.dateKey = dateKey;
+      dirty = true;
+    }
+    const shelfLife = Math.max(1, Math.round(Number(b.shelfLifeDays) || Number(prod?.shelfLifeDays) || 30));
+    if (Number(b.shelfLifeDays) !== shelfLife) {
+      b.shelfLifeDays = shelfLife;
+      dirty = true;
+    }
+    const expKey = (b.expiryDateKey && /^\d{8}$/.test(b.expiryDateKey))
+      ? b.expiryDateKey
+      : addDaysToDateKey(dateKey, shelfLife);
+    if (b.expiryDateKey !== expKey) {
+      b.expiryDateKey = expKey;
+      dirty = true;
+    }
+    if (b.remainingFreezer === undefined || b.remainingFreezer === null || Number(b.remainingFreezer) < 0) {
+      b.remainingFreezer = Math.max(0, Number(b.allocatedFreezer) || 0);
+      dirty = true;
+    }
+    if (b.remainingKedai === undefined || b.remainingKedai === null || Number(b.remainingKedai) < 0) {
+      b.remainingKedai = Math.max(0, Number(b.allocatedKedai) || 0);
+      dirty = true;
+    }
+    return dirty;
   }
 
   async loadFromLocalDisk(env = null) {
@@ -194,7 +241,7 @@ class JeolStore {
       if (fs.existsSync(dbPath)) {
         const raw = fs.readFileSync(dbPath, "utf-8");
         const data = JSON.parse(raw);
-        if (data && (data.schemaVersion === SCHEMA_VERSION || data.schemaVersion === 3 || data.schemaVersion === 2)) {
+        if (data && (data.schemaVersion === SCHEMA_VERSION || data.schemaVersion === 4 || data.schemaVersion === 3 || data.schemaVersion === 2)) {
           if (data.products) this.products = data.products;
           if (data.locations) this.locations = data.locations;
           if (data.cycle) this.cycle = data.cycle;
@@ -264,6 +311,11 @@ class JeolStore {
       "ALTER TABLE users ADD COLUMN recovery_code_hash TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE users ADD COLUMN recovery_code_salt TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE users ADD COLUMN pin_encrypted TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE batches ADD COLUMN shelf_life_days INTEGER NOT NULL DEFAULT 30",
+      "ALTER TABLE batches ADD COLUMN expiry_date_key TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE batches ADD COLUMN remaining_freezer INTEGER NOT NULL DEFAULT -1",
+      "ALTER TABLE batches ADD COLUMN remaining_kedai INTEGER NOT NULL DEFAULT -1",
       `CREATE TABLE IF NOT EXISTS trusted_devices (
         id TEXT PRIMARY KEY,
         token_hash TEXT UNIQUE NOT NULL,
@@ -300,13 +352,12 @@ class JeolStore {
     const initPin = sanitizeText(getEnvValue(env, "INITIAL_OWNER_PIN"), 10) || "8888";
 
     if (!userCountRow || Number(userCountRow.cnt) === 0) {
-      const salt = randomHex(16);
-      const pinHash = await hashPin(initPin, salt, secret);
+      const { salt, pinHash, pinEncrypted } = await this.buildPinCredentials(initPin, secret);
       const pwSalt = randomHex(16);
       const pwHash = await hashPin(initPw, pwSalt, secret);
       stmts.push(
-        db.prepare("INSERT INTO users (id, name, role, email, password_hash, password_salt, recovery_code_hash, recovery_code_salt, pin_hash, pin_salt, active, must_rotate_pin, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind("USR-OWNER-1", "Owner Utama", "owner", initEmail, pwHash, pwSalt, "", "", pinHash, salt, 1, initPin === "8888" ? 1 : 0, initPw === "jeol2026" ? 1 : 0, getWibShortDate())
+        db.prepare("INSERT INTO users (id, name, role, email, password_hash, password_salt, recovery_code_hash, recovery_code_salt, pin_hash, pin_salt, pin_encrypted, active, must_rotate_pin, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind("USR-OWNER-1", "Owner Utama", "owner", initEmail, pwHash, pwSalt, "", "", pinHash, salt, pinEncrypted, 1, initPin === "8888" ? 1 : 0, initPw === "jeol2026" ? 1 : 0, getWibShortDate())
       );
 
       Object.values(INITIAL_PRODUCTS).forEach((p) => {
@@ -392,6 +443,7 @@ class JeolStore {
       recoveryCodeSalt: u.recovery_code_salt || "",
       pinHash: u.pin_hash,
       pinSalt: u.pin_salt,
+      pinEncrypted: u.pin_encrypted || "",
       active: Boolean(u.active),
       mustRotatePin: Boolean(u.must_rotate_pin),
       mustChangePassword: Boolean(u.must_change_password),
@@ -456,26 +508,38 @@ class JeolStore {
     });
     this.locations = locs;
 
-    this.batches = batchRows.map((b) => ({
-      id: b.id,
-      batchId: b.id,
-      dateKey: b.date_key,
-      time: b.time,
-      operatorId: b.operator_id,
-      operator: b.operator_name,
-      productKey: b.product_key,
-      product: b.product_name,
-      batchNum: Number(b.batch_num) || 1,
-      usedBahan: b.used_bahan,
-      target: Number(b.target) || 0,
-      actual: Number(b.actual) || 0,
-      rejectQty: Number(b.reject_qty) || 0,
-      yield: Number(b.yield) || 0,
-      reason: b.reason,
-      status: b.status,
-      allocatedFreezer: Number(b.allocated_freezer) || 0,
-      allocatedKedai: Number(b.allocated_kedai) || 0
-    }));
+    this.batches = batchRows.map((b) => {
+      const batch = {
+        id: b.id,
+        batchId: b.id,
+        dateKey: b.date_key,
+        time: b.time,
+        operatorId: b.operator_id,
+        operator: b.operator_name,
+        productKey: b.product_key,
+        product: b.product_name,
+        batchNum: Number(b.batch_num) || 1,
+        usedBahan: b.used_bahan,
+        target: Number(b.target) || 0,
+        actual: Number(b.actual) || 0,
+        rejectQty: Number(b.reject_qty) || 0,
+        yield: Number(b.yield) || 0,
+        reason: b.reason,
+        status: b.status,
+        allocatedFreezer: Number(b.allocated_freezer) || 0,
+        allocatedKedai: Number(b.allocated_kedai) || 0,
+        shelfLifeDays: Number(b.shelf_life_days) || 30,
+        expiryDateKey: b.expiry_date_key || "",
+        remainingFreezer: (b.remaining_freezer === null || b.remaining_freezer === undefined || Number(b.remaining_freezer) < 0)
+          ? (Number(b.allocated_freezer) || 0)
+          : Number(b.remaining_freezer),
+        remainingKedai: (b.remaining_kedai === null || b.remaining_kedai === undefined || Number(b.remaining_kedai) < 0)
+          ? (Number(b.allocated_kedai) || 0)
+          : Number(b.remaining_kedai)
+      };
+      this.normalizeBatchStockFields(batch);
+      return batch;
+    });
 
     this.materialLogs = logRows.map((l) => ({
       id: l.id,
@@ -582,7 +646,7 @@ class JeolStore {
     if (dirty.newBatch) {
       const b = dirty.newBatch;
       stmts.push(
-        db.prepare("INSERT OR REPLACE INTO batches (id, date_key, time, operator_id, operator_name, product_key, product_name, batch_num, used_bahan, target, actual, reject_qty, yield, reason, status, allocated_freezer, allocated_kedai, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        db.prepare("INSERT OR REPLACE INTO batches (id, date_key, time, operator_id, operator_name, product_key, product_name, batch_num, used_bahan, target, actual, reject_qty, yield, reason, status, allocated_freezer, allocated_kedai, shelf_life_days, expiry_date_key, remaining_freezer, remaining_kedai, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .bind(
             b.id,
             b.dateKey || getWibDateKey(),
@@ -601,9 +665,26 @@ class JeolStore {
             b.status || "HIJAU",
             b.allocatedFreezer || 0,
             b.allocatedKedai || 0,
+            b.shelfLifeDays || 30,
+            b.expiryDateKey || "",
+            b.remainingFreezer ?? b.allocatedFreezer ?? 0,
+            b.remainingKedai ?? b.allocatedKedai ?? 0,
             nowIso
           )
       );
+    }
+
+    if (Array.isArray(dirty.updatedBatches) && dirty.updatedBatches.length > 0) {
+      dirty.updatedBatches.forEach((b) => {
+        stmts.push(
+          db.prepare("UPDATE batches SET remaining_freezer = ?, remaining_kedai = ? WHERE id = ?")
+            .bind(
+              Math.max(0, Number(b.remainingFreezer) || 0),
+              Math.max(0, Number(b.remainingKedai) || 0),
+              b.id
+            )
+        );
+      });
     }
 
     if (dirty.newLog) {
@@ -635,6 +716,34 @@ class JeolStore {
 
   getSessionSecret(env = null) {
     return getEnvValue(env, "SESSION_SECRET") || this.sessionSecret;
+  }
+
+  /**
+   * Generates a fresh salt plus matching PBKDF2 hash and AES-GCM ciphertext for a 4-digit PIN.
+   */
+  async buildPinCredentials(pin, secret) {
+    const salt = randomHex(16);
+    const [pinHash, pinEncrypted] = await Promise.all([
+      hashPin(pin, salt, secret),
+      encryptPin(pin, salt, secret)
+    ]);
+    return { salt, pinHash, pinEncrypted };
+  }
+
+  /**
+   * Finds active Owner accounts matching an email/username identifier.
+   */
+  findOwnerCandidates(cleanId, requireField = "passwordHash") {
+    return this.users.filter((u) =>
+      u.active &&
+      u.role === "owner" &&
+      (requireField === "recovery" ? Boolean(u.recoveryCodeHash && u.recoveryCodeSalt) : Boolean(u.passwordHash)) &&
+      (
+        (u.email && u.email.toLowerCase() === cleanId) ||
+        u.name.toLowerCase() === cleanId ||
+        (cleanId === "owner" && u.email && u.email.toLowerCase() === "owner@jeolfood.id")
+      )
+    );
   }
 
   // --- Rate Limit & Auth ---
@@ -699,16 +808,7 @@ class JeolStore {
     }
 
     const secret = this.getSessionSecret(env);
-    const candidates = this.users.filter((u) =>
-      u.active &&
-      u.role === "owner" &&
-      u.passwordHash &&
-      (
-        (u.email && u.email.toLowerCase() === cleanId) ||
-        u.name.toLowerCase() === cleanId ||
-        (cleanId === "owner" && u.email.toLowerCase() === "owner@jeolfood.id")
-      )
-    );
+    const candidates = this.findOwnerCandidates(cleanId, "passwordHash");
 
     let matchedUser = null;
     for (const u of candidates) {
@@ -729,91 +829,56 @@ class JeolStore {
 
     await this.clearFailedAttempts(ipKey, env);
 
-    const rawSessionToken = randomHex(32);
-    const sessionHash = await sha256Hex(rawSessionToken);
-    const sessionExpiresAt = Date.now() + SESSION_TTL_MS;
     const nowIso = new Date().toISOString();
-
-    let deviceCookie = null;
-    let deviceSummary = null;
-    let rawDeviceToken = null;
-    let deviceHash = null;
-
-    if (rememberDevice) {
-      rawDeviceToken = randomHex(32);
-      deviceHash = await sha256Hex(rawDeviceToken);
-      const devExpiresAt = Date.now() + DEVICE_TTL_MS;
-      const devId = "DEV-" + randomHex(4).toUpperCase();
-      const label = parseDeviceLabel(userAgent, deviceName);
-      const createdAtStr = `${getWibShortDate()} ${getWibTimeStr()}`;
-      deviceSummary = {
-        id: devId,
-        deviceName: label,
-        userId: matchedUser.id,
-        createdAt: createdAtStr,
-        lastUsedAt: createdAtStr,
-        expiresAt: devExpiresAt
-      };
-      if (!env || !env.DB) {
-        this.trustedDevices[deviceHash] = {
-          ...deviceSummary,
-          tokenHash: deviceHash,
-          userAgent: sanitizeText(userAgent, 180)
-        };
-      }
-    }
+    const rawDeviceToken = randomHex(32);
+    const deviceHash = await sha256Hex(rawDeviceToken);
+    const devTtlMs = rememberDevice ? DEVICE_TTL_MS : SESSION_TTL_MS;
+    const devExpiresAt = Date.now() + devTtlMs;
+    const devId = "DEV-" + randomHex(4).toUpperCase();
+    const label = parseDeviceLabel(userAgent, deviceName);
+    const createdAtStr = `${getWibShortDate()} ${getWibTimeStr()}`;
+    const deviceSummary = {
+      id: devId,
+      deviceName: label,
+      userId: matchedUser.id,
+      createdAt: createdAtStr,
+      lastUsedAt: createdAtStr,
+      expiresAt: devExpiresAt
+    };
 
     if (env && env.DB) {
-      const stmts = [
-        env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()),
-        env.DB.prepare("INSERT INTO sessions (token_hash, user_id, user_name, role, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-          .bind(sessionHash, matchedUser.id, matchedUser.name, matchedUser.role, sessionExpiresAt, nowIso)
-      ];
-      if (deviceSummary && deviceHash) {
-        stmts.push(
-          env.DB.prepare("DELETE FROM trusted_devices WHERE expires_at < ?").bind(Date.now()),
-          env.DB.prepare("INSERT INTO trusted_devices (id, token_hash, user_id, device_name, user_agent, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(deviceSummary.id, deviceHash, matchedUser.id, deviceSummary.deviceName, sanitizeText(userAgent, 180), deviceSummary.createdAt, deviceSummary.lastUsedAt, deviceSummary.expiresAt)
-        );
-      }
-      await env.DB.batch(stmts);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM trusted_devices WHERE expires_at < ?").bind(Date.now()),
+        env.DB.prepare("INSERT INTO trusted_devices (id, token_hash, user_id, device_name, user_agent, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(deviceSummary.id, deviceHash, matchedUser.id, deviceSummary.deviceName, sanitizeText(userAgent, 180), deviceSummary.createdAt, deviceSummary.lastUsedAt, deviceSummary.expiresAt)
+      ]);
     } else {
-      Object.keys(this.sessions).forEach((k) => {
-        if (this.sessions[k].expiresAt < Date.now()) delete this.sessions[k];
-      });
-      this.sessions[sessionHash] = {
-        userId: matchedUser.id,
-        userName: matchedUser.name,
-        role: matchedUser.role,
-        expiresAt: sessionExpiresAt,
-        createdAt: nowIso
-      };
       Object.keys(this.trustedDevices).forEach((k) => {
         if (this.trustedDevices[k].expiresAt < Date.now()) delete this.trustedDevices[k];
       });
+      this.trustedDevices[deviceHash] = {
+        ...deviceSummary,
+        tokenHash: deviceHash,
+        userAgent: sanitizeText(userAgent, 180)
+      };
       this.saveLocalDisk();
     }
 
-    const signedCookie = await createSignedCookie(rawSessionToken, secret);
-    if (rawDeviceToken) {
-      deviceCookie = await createSignedCookie(rawDeviceToken, secret);
-    }
+    const deviceCookie = await createSignedCookie(rawDeviceToken, secret);
 
     return {
       success: true,
-      signedCookie,
       deviceCookie,
+      persistentDevice: Boolean(rememberDevice),
       device: deviceSummary,
-      user: {
-        id: matchedUser.id,
-        name: matchedUser.name,
-        role: matchedUser.role,
-        email: matchedUser.email || "",
-        mustRotatePin: Boolean(matchedUser.mustRotatePin),
-        mustChangePassword: Boolean(matchedUser.mustChangePassword),
-        hasRecoveryCode: Boolean(matchedUser.recoveryCodeHash && matchedUser.recoveryCodeSalt)
-      }
+      karyawanPinReady: this.hasActiveKaryawanPin(),
+      ownerMustRotatePin: Boolean(matchedUser.mustRotatePin),
+      ownerMustChangePassword: Boolean(matchedUser.mustChangePassword)
     };
+  }
+
+  hasActiveKaryawanPin() {
+    return this.users.some((u) => u.active && u.role === "karyawan");
   }
 
   async verifyDeviceCookie(cookieValue, env = null) {
@@ -1121,17 +1186,7 @@ class JeolStore {
     }
 
     const secret = this.getSessionSecret(env);
-    const candidates = this.users.filter((u) =>
-      u.active &&
-      u.role === "owner" &&
-      u.recoveryCodeHash &&
-      u.recoveryCodeSalt &&
-      (
-        (u.email && u.email.toLowerCase() === cleanId) ||
-        u.name.toLowerCase() === cleanId ||
-        (cleanId === "owner" && u.email.toLowerCase() === "owner@jeolfood.id")
-      )
-    );
+    const candidates = this.findOwnerCandidates(cleanId, "recovery");
 
     let matchedUser = null;
     for (const u of candidates) {
@@ -1188,6 +1243,110 @@ class JeolStore {
     };
   }
 
+  /**
+   * Resets a forgotten Owner PIN after verifying Owner email/username + password.
+   */
+  async resetOwnerPinWithPassword({ identifier, password, customPin = "" }, env = null, ipKey = "local-client") {
+    await this.load(env);
+    const rate = await this.checkRateLimit(ipKey, env);
+    if (rate.blocked) {
+      return {
+        success: false,
+        status: 429,
+        message: `Terlalu banyak percobaan gagal. Tunggu ${rate.waitSec} detik lagi.`
+      };
+    }
+
+    const cleanId = sanitizeText(identifier, 80).toLowerCase();
+    const rawPw = String(password || "");
+    const cleanCustomPin = String(customPin || "").trim();
+
+    if (!cleanId || !rawPw) {
+      return {
+        success: false,
+        status: 400,
+        message: "Email / username dan password Owner wajib diisi."
+      };
+    }
+
+    if (cleanCustomPin) {
+      if (!/^\d{4}$/.test(cleanCustomPin)) {
+        return {
+          success: false,
+          status: 400,
+          message: "PIN baru harus berupa tepat 4 digit angka."
+        };
+      }
+      if (WEAK_PINS.has(cleanCustomPin)) {
+        return {
+          success: false,
+          status: 400,
+          message: "Gunakan kombinasi 4 angka yang tidak mudah ditebak (hindari 1234, 8888, atau angka kembar)."
+        };
+      }
+    }
+
+    const secret = this.getSessionSecret(env);
+    const candidates = this.findOwnerCandidates(cleanId, "passwordHash");
+    let matchedUser = null;
+    for (const u of candidates) {
+      const ok = await verifyPin(rawPw, u.passwordSalt, u.passwordHash, secret);
+      if (ok && !matchedUser) {
+        matchedUser = u;
+      }
+    }
+
+    if (!matchedUser) {
+      await this.recordFailedAttempt(ipKey, env);
+      return {
+        success: false,
+        status: 401,
+        message: "Email / username atau password Owner salah."
+      };
+    }
+
+    await this.clearFailedAttempts(ipKey, env);
+
+    if (cleanCustomPin && await this.isPinUsed(cleanCustomPin, matchedUser.id, env)) {
+      return {
+        success: false,
+        status: 400,
+        message: "PIN tersebut sudah dipakai akun lain. Pilih 4 angka lain atau kosongkan untuk PIN acak otomatis."
+      };
+    }
+
+    const newPin = cleanCustomPin || (await this.generateUniquePin(env));
+    const { salt, pinHash, pinEncrypted } = await this.buildPinCredentials(newPin, secret);
+
+    if (env && env.DB) {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE users SET pin_hash = ?, pin_salt = ?, pin_encrypted = ?, must_rotate_pin = 0 WHERE id = ?")
+          .bind(pinHash, salt, pinEncrypted, matchedUser.id),
+        env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(matchedUser.id)
+      ]);
+    } else {
+      Object.keys(this.sessions).forEach((tok) => {
+        if (this.sessions[tok].userId === matchedUser.id) delete this.sessions[tok];
+      });
+    }
+
+    matchedUser.pinHash = pinHash;
+    matchedUser.pinSalt = salt;
+    matchedUser.pinEncrypted = pinEncrypted;
+    matchedUser.mustRotatePin = false;
+    if (!env || !env.DB) {
+      this.saveLocalDisk();
+    }
+
+    return {
+      success: true,
+      user: { id: matchedUser.id, name: matchedUser.name, role: matchedUser.role },
+      generatedPin: newPin,
+      isCustom: Boolean(cleanCustomPin),
+      message: "PIN Owner baru berhasil dibuat."
+    };
+  }
+
   async authenticate(pin, selectedRole = null, env = null, ipKey = "local-client") {
     await this.load(env);
     const rate = await this.checkRateLimit(ipKey, env);
@@ -1196,6 +1355,15 @@ class JeolStore {
         success: false,
         status: 429,
         message: `Terlalu banyak percobaan PIN salah. Tunggu ${rate.waitSec} detik lagi.`
+      };
+    }
+
+    if (selectedRole === "karyawan" && !this.hasActiveKaryawanPin()) {
+      return {
+        success: false,
+        status: 400,
+        code: "NO_KARYAWAN_PIN",
+        message: "Belum ada akun Karyawan. Owner harus masuk dahulu untuk membuatkan PIN di menu Kelola Akun & PIN."
       };
     }
 
@@ -1345,26 +1513,58 @@ class JeolStore {
         mustRotatePin: Boolean(u.mustRotatePin),
         mustChangePassword: Boolean(u.mustChangePassword),
         hasRecoveryCode: Boolean(u.recoveryCodeHash && u.recoveryCodeSalt),
+        hasViewablePin: Boolean(u.pinEncrypted),
         createdAt: u.createdAt
       }));
   }
 
-  async generateUniquePin(env = null) {
-    const blocked = new Set(["0000", "1111", "1234", "2222", "3333", "4444", "5555", "6666", "7777", "8888", "9999"]);
+  async isPinUsed(candidatePin, excludeUserId = null, env = null) {
     const secret = this.getSessionSecret(env);
+    for (const u of this.users.filter((x) => x.active && (!excludeUserId || x.id !== excludeUserId))) {
+      if (await verifyPin(candidatePin, u.pinSalt, u.pinHash, secret)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async generateUniquePin(env = null) {
     for (let attempt = 0; attempt < 60; attempt++) {
       const candidate = generateFourDigitPin();
-      if (blocked.has(candidate)) continue;
-      let used = false;
-      for (const u of this.users.filter((x) => x.active)) {
-        if (await verifyPin(candidate, u.pinSalt, u.pinHash, secret)) {
-          used = true;
-          break;
-        }
-      }
-      if (!used) return candidate;
+      if (WEAK_PINS.has(candidate)) continue;
+      if (!(await this.isPinUsed(candidate, null, env))) return candidate;
     }
     throw new Error("Gagal menghasilkan PIN unik. Silakan coba lagi.");
+  }
+
+  async revealUserPin(userId, env = null) {
+    await this.load(env);
+    const target = this.users.find((u) => u.id === userId && u.active);
+    if (!target) {
+      return { success: false, status: 404, message: "Akun pengguna tidak ditemukan." };
+    }
+    if (!target.pinEncrypted) {
+      return {
+        success: false,
+        status: 404,
+        code: "LEGACY_PIN_UNAVAILABLE",
+        message: "PIN akun ini dibuat sebelum fitur Lihat PIN aktif. Klik 'Buat PIN Baru' sekali agar PIN tersimpan aman dan bisa dilihat kapan saja."
+      };
+    }
+    const plainPin = await decryptPin(target.pinEncrypted, target.pinSalt, this.getSessionSecret(env));
+    if (!plainPin || !/^\d{4}$/.test(plainPin)) {
+      return {
+        success: false,
+        status: 404,
+        code: "LEGACY_PIN_UNAVAILABLE",
+        message: "PIN tersimpan tidak dapat dibuka. Klik 'Buat PIN Baru' untuk memperbarui."
+      };
+    }
+    return {
+      success: true,
+      user: { id: target.id, name: target.name, role: target.role },
+      pin: plainPin
+    };
   }
 
   async createUser({ name, role }, env = null) {
@@ -1380,8 +1580,7 @@ class JeolStore {
     }
 
     const generatedPin = await this.generateUniquePin(env);
-    const salt = randomHex(16);
-    const pinHash = await hashPin(generatedPin, salt, this.getSessionSecret(env));
+    const { salt, pinHash, pinEncrypted } = await this.buildPinCredentials(generatedPin, this.getSessionSecret(env));
     const userObj = {
       id: "USR-" + randomHex(4).toUpperCase(),
       name: cleanName,
@@ -1391,6 +1590,7 @@ class JeolStore {
       passwordSalt: "",
       pinHash,
       pinSalt: salt,
+      pinEncrypted,
       active: true,
       mustRotatePin: false,
       mustChangePassword: false,
@@ -1398,15 +1598,15 @@ class JeolStore {
     };
 
     if (env && env.DB) {
-      await env.DB.prepare("INSERT INTO users (id, name, role, email, password_hash, password_salt, pin_hash, pin_salt, active, must_rotate_pin, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .bind(userObj.id, userObj.name, userObj.role, "", "", "", userObj.pinHash, userObj.pinSalt, 1, 0, 0, userObj.createdAt).run();
+      await env.DB.prepare("INSERT INTO users (id, name, role, email, password_hash, password_salt, pin_hash, pin_salt, pin_encrypted, active, must_rotate_pin, must_change_password, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(userObj.id, userObj.name, userObj.role, "", "", "", userObj.pinHash, userObj.pinSalt, userObj.pinEncrypted, 1, 0, 0, userObj.createdAt).run();
     } else {
       this.users.push(userObj);
       this.saveLocalDisk();
     }
 
     return {
-      user: { id: userObj.id, name: userObj.name, role: userObj.role, createdAt: userObj.createdAt },
+      user: { id: userObj.id, name: userObj.name, role: userObj.role, hasViewablePin: true, createdAt: userObj.createdAt },
       generatedPin
     };
   }
@@ -1417,26 +1617,30 @@ class JeolStore {
     if (!target) throw new Error("Akun pengguna tidak ditemukan.");
 
     const generatedPin = await this.generateUniquePin(env);
-    const salt = randomHex(16);
-    const pinHash = await hashPin(generatedPin, salt, this.getSessionSecret(env));
+    const { salt, pinHash, pinEncrypted } = await this.buildPinCredentials(generatedPin, this.getSessionSecret(env));
 
     if (env && env.DB) {
       await env.DB.batch([
-        env.DB.prepare("UPDATE users SET pin_hash = ?, pin_salt = ?, must_rotate_pin = 0 WHERE id = ?").bind(pinHash, salt, userId),
+        env.DB.prepare("UPDATE users SET pin_hash = ?, pin_salt = ?, pin_encrypted = ?, must_rotate_pin = 0 WHERE id = ?")
+          .bind(pinHash, salt, pinEncrypted, userId),
         env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId)
       ]);
     } else {
-      target.pinHash = pinHash;
-      target.pinSalt = salt;
-      target.mustRotatePin = false;
       Object.keys(this.sessions).forEach((tok) => {
         if (this.sessions[tok].userId === userId) delete this.sessions[tok];
       });
+    }
+
+    target.pinHash = pinHash;
+    target.pinSalt = salt;
+    target.pinEncrypted = pinEncrypted;
+    target.mustRotatePin = false;
+    if (!env || !env.DB) {
       this.saveLocalDisk();
     }
 
     return {
-      user: { id: target.id, name: target.name, role: target.role },
+      user: { id: target.id, name: target.name, role: target.role, hasViewablePin: true },
       generatedPin
     };
   }
@@ -1769,10 +1973,15 @@ class JeolStore {
       throw new Error(`Total simpan ke Freezer + Kedai (${f + k}) harus sama dengan hasil bagus (${actual} Pcs).`);
     }
 
+    const prodDef = this.products?.[this.activeBatch.productKey];
+    const prodDateKey = this.activeBatch.dateKey || getWibDateKey();
+    const shelfLifeDays = Math.max(1, Math.round(Number(prodDef?.shelfLifeDays) || 30));
+    const expiryDateKey = addDaysToDateKey(prodDateKey, shelfLifeDays);
+
     const completedRecord = {
       id: this.activeBatch.id,
       batchId: this.activeBatch.id,
-      dateKey: this.activeBatch.dateKey || getWibDateKey(),
+      dateKey: prodDateKey,
       time: this.activeBatch.startedAt || getWibTimeStr(),
       operatorId: this.activeBatch.operatorId || "",
       operator: this.activeBatch.operator || "Karyawan",
@@ -1787,7 +1996,11 @@ class JeolStore {
       reason: this.activeBatch.reason,
       status: this.activeBatch.ragStatus,
       allocatedFreezer: f,
-      allocatedKedai: k
+      allocatedKedai: k,
+      shelfLifeDays,
+      expiryDateKey,
+      remainingFreezer: f,
+      remainingKedai: k
     };
 
     this.batches.unshift(completedRecord);
@@ -1954,6 +2167,147 @@ class JeolStore {
     };
   }
 
+  sortBatchesFifo(a, b) {
+    const expA = String(a.expiryDateKey || addDaysToDateKey(this.getBatchDateKey(a) || getWibDateKey(), a.shelfLifeDays || 30));
+    const expB = String(b.expiryDateKey || addDaysToDateKey(this.getBatchDateKey(b) || getWibDateKey(), b.shelfLifeDays || 30));
+    if (expA !== expB) return expA.localeCompare(expB);
+    const dkA = String(this.getBatchDateKey(a) || "");
+    const dkB = String(this.getBatchDateKey(b) || "");
+    if (dkA !== dkB) return dkA.localeCompare(dkB);
+    return String(a.id || "").localeCompare(String(b.id || ""));
+  }
+
+  enrichBatchWithExpiry(b, todayKey = getWibDateKey()) {
+    const dateKey = this.getBatchDateKey(b) || todayKey;
+    const prod = this.products?.[b.productKey];
+    const shelfLifeDays = Math.max(1, Math.round(Number(b.shelfLifeDays) || Number(prod?.shelfLifeDays) || 30));
+    const expiryDateKey = (b.expiryDateKey && /^\d{8}$/.test(b.expiryDateKey))
+      ? b.expiryDateKey
+      : addDaysToDateKey(dateKey, shelfLifeDays);
+    const daysLeft = diffDaysDateKeys(todayKey, expiryDateKey);
+
+    let expiryLevel = "hijau";
+    let expiryStatusLabel = "Aman";
+    if (daysLeft <= 0) {
+      expiryLevel = "merah";
+      expiryStatusLabel = "Kedaluwarsa";
+    } else if (daysLeft <= 7) {
+      expiryLevel = "merah";
+      expiryStatusLabel = "Kritis";
+    } else if (daysLeft <= 14) {
+      expiryLevel = "kuning";
+      expiryStatusLabel = "Mendekati Expired";
+    }
+
+    const remainingFreezer = Math.max(
+      0,
+      Number(b.remainingFreezer === undefined || b.remainingFreezer === null || Number(b.remainingFreezer) < 0 ? b.allocatedFreezer : b.remainingFreezer) || 0
+    );
+    const remainingKedai = Math.max(
+      0,
+      Number(b.remainingKedai === undefined || b.remainingKedai === null || Number(b.remainingKedai) < 0 ? b.allocatedKedai : b.remainingKedai) || 0
+    );
+
+    return {
+      ...b,
+      dateKey,
+      productionDateLabel: formatDateKeyShort(dateKey),
+      shelfLifeDays,
+      expiryDateKey,
+      expiryDateLabel: formatDateKeyShort(expiryDateKey),
+      daysLeft,
+      isExpired: daysLeft <= 0,
+      expiryLevel,
+      expiryStatusLabel,
+      remainingFreezer,
+      remainingKedai,
+      remainingTotal: remainingFreezer + remainingKedai
+    };
+  }
+
+  getFinishedBatchStockList() {
+    const todayKey = getWibDateKey();
+    const enriched = (this.batches || [])
+      .map((b) => this.enrichBatchWithExpiry(b, todayKey))
+      .filter((b) => b.remainingTotal > 0)
+      .sort((a, b) => this.sortBatchesFifo(a, b));
+
+    const firstFreezerByProduct = new Set();
+    const firstKedaiByProduct = new Set();
+
+    return enriched.map((b) => {
+      const key = String(b.productKey || b.product || "");
+      let isFifoPriorityFreezer = false;
+      let isFifoPriorityKedai = false;
+      if (b.remainingFreezer > 0 && !firstFreezerByProduct.has(key)) {
+        firstFreezerByProduct.add(key);
+        isFifoPriorityFreezer = true;
+      }
+      if (b.remainingKedai > 0 && !firstKedaiByProduct.has(key)) {
+        firstKedaiByProduct.add(key);
+        isFifoPriorityKedai = true;
+      }
+      return {
+        ...b,
+        isFifoPriorityFreezer,
+        isFifoPriorityKedai
+      };
+    });
+  }
+
+  deductFifoBatchStock(productKey, productName, qty, mode = "freezer_to_kedai") {
+    let remainingToDeduct = Math.max(0, Math.round(Number(qty) || 0));
+    if (remainingToDeduct <= 0) return { updatedBatches: [], deductedBatches: [] };
+
+    const prodKeyLower = String(productKey || "").toLowerCase();
+    const prodFirstWord = String(productName || "").toLowerCase().split(" ")[0];
+
+    const matching = (this.batches || [])
+      .filter((b) => {
+        this.normalizeBatchStockFields(b);
+        const bKey = String(b.productKey || "").toLowerCase();
+        const bName = String(b.product || "").toLowerCase();
+        return (
+          (prodKeyLower && bKey === prodKeyLower) ||
+          (prodFirstWord && bName.includes(prodFirstWord))
+        );
+      })
+      .sort((a, b) => this.sortBatchesFifo(a, b));
+
+    const updatedBatches = [];
+    const deductedBatches = [];
+
+    for (const b of matching) {
+      if (remainingToDeduct <= 0) break;
+      const avail = mode === "kedai_out"
+        ? (Number(b.remainingKedai) || 0)
+        : (Number(b.remainingFreezer) || 0);
+      if (avail <= 0) continue;
+
+      const take = Math.min(avail, remainingToDeduct);
+      if (mode === "freezer_to_kedai") {
+        b.remainingFreezer = Math.max(0, (Number(b.remainingFreezer) || 0) - take);
+        b.remainingKedai = (Number(b.remainingKedai) || 0) + take;
+      } else if (mode === "freezer_out") {
+        b.remainingFreezer = Math.max(0, (Number(b.remainingFreezer) || 0) - take);
+      } else if (mode === "kedai_out") {
+        b.remainingKedai = Math.max(0, (Number(b.remainingKedai) || 0) - take);
+      }
+
+      remainingToDeduct -= take;
+      updatedBatches.push(b);
+      deductedBatches.push({
+        id: b.id,
+        batchNum: b.batchNum || 1,
+        dateKey: b.dateKey,
+        expiryDateKey: b.expiryDateKey,
+        qty: take
+      });
+    }
+
+    return { updatedBatches, deductedBatches };
+  }
+
   // --- Inventory: Transfer Finished Products (Freezer -> Kedai) ---
   async transferStock({ productKey, qty, notes }, operatorUser = null, env = null) {
     await this.load(env);
@@ -1982,9 +2336,19 @@ class JeolStore {
       kedaiLoc.items.push({ productKey, name: `${prodName} Fresh`, qty: quantity, unit: "Pcs" });
     }
 
+    const { updatedBatches, deductedBatches } = this.deductFifoBatchStock(productKey, prodName, quantity, "freezer_to_kedai");
+
     this.cycle.sisaFisikFreezer = Math.max(0, (Number(this.cycle.sisaFisikFreezer) || 0) - quantity);
     this.cycle.sisaFisikKedai = (Number(this.cycle.sisaFisikKedai) || 0) + quantity;
     if (prod) prod.currentStock = (Number(prod.currentStock) || 0) + quantity;
+
+    const cleanNote = sanitizeText(notes, 100);
+    const fifoSummary = deductedBatches
+      .map((d) => `B#${d.batchNum} (${d.qty} Pcs, Exp ${formatDateKeyShort(d.expiryDateKey)})`)
+      .join(", ");
+    const combinedNotes = cleanNote
+      ? (fifoSummary ? `${cleanNote} • FIFO: ${fifoSummary}` : cleanNote)
+      : (fifoSummary ? `FIFO: ${fifoSummary}` : "Pemindahan stok siap jual");
 
     const logEntry = {
       id: "LOG-TRF-" + Date.now().toString().slice(-6) + randomHex(1).toUpperCase(),
@@ -1997,17 +2361,19 @@ class JeolStore {
       unit: "Pcs",
       location: "Freezer Cadangan ➔ Kedai",
       partner: sanitizeText(operatorUser?.name, 60) || "Owner",
-      notes: sanitizeText(notes, 150) || "Pemindahan stok siap jual"
+      notes: sanitizeText(combinedNotes, 150)
     };
 
     this.materialLogs.unshift(logEntry);
-    await this.persist(env, { state: true, products: true, locations: true, newLog: logEntry });
+    await this.persist(env, { state: true, products: true, locations: true, newLog: logEntry, updatedBatches });
 
     return {
       success: true,
       message: `Berhasil memindahkan ${quantity} Pcs ${prodName} ke Kedai.`,
       locations: this.locations,
       cycle: this.cycle,
+      finishedBatchStock: this.getFinishedBatchStockList(),
+      movedBatches: deductedBatches,
       log: logEntry
     };
   }
@@ -2046,6 +2412,8 @@ class JeolStore {
       if (fItem) fItem.qty = Math.max(0, (Number(fItem.qty) || 0) - quantity);
     }
 
+    const { updatedBatches } = this.deductFifoBatchStock(productKey, prodName, quantity, "freezer_out");
+
     const logEntry = {
       id: "LOG-SMP-" + Date.now().toString().slice(-6) + randomHex(1).toUpperCase(),
       date: getWibShortDate(),
@@ -2062,13 +2430,14 @@ class JeolStore {
     };
     this.materialLogs.unshift(logEntry);
 
-    await this.persist(env, { state: true, locations: true, newLog: logEntry });
+    await this.persist(env, { state: true, locations: true, newLog: logEntry, updatedBatches });
 
     return {
       success: true,
       message: `Pengeluaran sampel ${quantity} Pcs (${samplePurpose}) berhasil dicatat.`,
       cycle: this.cycle,
-      locations: this.locations
+      locations: this.locations,
+      finishedBatchStock: this.getFinishedBatchStockList()
     };
   }
 
@@ -2094,6 +2463,7 @@ class JeolStore {
     this.cycle.selisih = (Number(this.cycle.totalFisikHitung) || 0) - this.cycle.sisaAkhirBuku;
     this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
 
+    const updatedBatchesMap = new Map();
     if (Array.isArray(this.cycle.productsBreakdown)) {
       this.cycle.productsBreakdown.forEach((pRow) => {
         const matched = items.find(
@@ -2107,12 +2477,14 @@ class JeolStore {
             const kItem = findFinishedLocItem(this.locations.kedai_outlet.items, pRow.key, pRow.name);
             if (kItem) kItem.qty = Math.max(0, (Number(kItem.qty) || 0) - matched.qty);
           }
+          const { updatedBatches } = this.deductFifoBatchStock(pRow.key, pRow.name, matched.qty, "kedai_out");
+          updatedBatches.forEach((b) => updatedBatchesMap.set(b.id, b));
         }
         pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + (Number(pRow.masuk) || 0) - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
       });
     }
 
-    await this.persist(env, { state: true, locations: true });
+    await this.persist(env, { state: true, locations: true, updatedBatches: Array.from(updatedBatchesMap.values()) });
 
     return {
       success: true,
@@ -2121,7 +2493,8 @@ class JeolStore {
       totalQty,
       totalOmzet,
       newCycle: this.cycle,
-      locations: this.locations
+      locations: this.locations,
+      finishedBatchStock: this.getFinishedBatchStockList()
     };
   }
 

@@ -11,7 +11,8 @@ inventoryRouter.get("/summary", requireAuth(["karyawan", "owner"]), async (c) =>
   return c.json({
     success: true,
     cycle: store.cycle,
-    locations: store.locations
+    locations: store.locations,
+    finishedBatchStock: store.getFinishedBatchStockList()
   });
 });
 

@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS users (
   recovery_code_salt TEXT NOT NULL DEFAULT '',
   pin_hash TEXT NOT NULL,
   pin_salt TEXT NOT NULL,
+  pin_encrypted TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1,
   must_rotate_pin INTEGER NOT NULL DEFAULT 0,
   must_change_password INTEGER NOT NULL DEFAULT 0,
@@ -101,6 +102,10 @@ CREATE TABLE IF NOT EXISTS batches (
   status TEXT NOT NULL DEFAULT 'HIJAU',
   allocated_freezer INTEGER NOT NULL DEFAULT 0,
   allocated_kedai INTEGER NOT NULL DEFAULT 0,
+  shelf_life_days INTEGER NOT NULL DEFAULT 30,
+  expiry_date_key TEXT NOT NULL DEFAULT '',
+  remaining_freezer INTEGER NOT NULL DEFAULT 0,
+  remaining_kedai INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 

@@ -1,0 +1,11 @@
+{
+  "name": "jeol-smart-stock-control",
+  "compatibility_date": "2024-11-01",
+  "pages_build_output_dir": "./dist",
+  "services": [
+    {
+      "binding": "JEOL_WORKER",
+      "service": "jeol-smart-stock-control"
+    }
+  ]
+}

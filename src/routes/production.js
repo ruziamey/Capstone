@@ -81,7 +81,8 @@ productionRouter.post("/close-store", async (c) => {
 productionRouter.get("/batches", async (c) => {
   await store.load(c.env);
   const period = c.req.query("period");
-  const list = period ? store.getBatchesByPeriod(period) : store.batches;
+  const rawList = period ? store.getBatchesByPeriod(period) : store.batches;
+  const list = rawList.map((b) => store.enrichBatchWithExpiry(b));
   return c.json({
     success: true,
     totalBatches: list.length,

@@ -7,6 +7,11 @@ node_modules/
 
 # Build output
 dist/
+!pages-gateway/dist/
+!pages-gateway/dist/**
+
+# Local development database (keeps each developer's local DB isolated)
+src/db/data-store.json
 
 # Environment files
 .env

@@ -12,9 +12,13 @@ let activeBatchData = null;
 let productsData = {};
 let cycleData = {};
 let batchesData = [];
+let finishedBatchStockData = [];
+let currentFinishedBatchFilter = 'all';
 let usersData = [];
 let devicesData = [];
+const revealedUserPins = {};
 let currentDeviceAuthorized = false;
+let karyawanPinReady = false;
 let anomalyActionsCache = {};
 let chartTrendHistory = [];
 const buttonBusyLocks = new Set();
@@ -202,6 +206,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (res.ok) {
       const json = await res.json();
       currentDeviceAuthorized = Boolean(json.deviceAuthorized);
+      karyawanPinReady = Boolean(json.karyawanPinReady);
       if (json.authenticated && json.user) {
         await loginAs(json.user);
         return;
@@ -245,6 +250,11 @@ async function fetchInventorySummary() {
       if (json.locations) {
         locationsData = json.locations;
         renderMultiLocationCards();
+      }
+      if (Array.isArray(json.finishedBatchStock)) {
+        finishedBatchStockData = json.finishedBatchStock;
+        renderFinishedBatchStock();
+        renderTransferFifoPreview();
       }
     }
   } catch (err) {
@@ -704,25 +714,37 @@ function togglePasswordVisibility() {
 }
 
 let lastRecoveredEmail = '';
+let lastResetOwnerPin = '';
 
-async function copyRecoveryCode(elementId) {
-  const code = document.getElementById(elementId)?.textContent?.trim();
-  if (!code) return;
+async function copyTextValue(text, successTitle = 'Disalin', successMsg = 'Berhasil disalin.', fallbackTitle = 'Salin Manual') {
+  const value = String(text ?? '').trim();
+  if (!value) return;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(code);
+      await navigator.clipboard.writeText(value);
     } else {
       const ta = document.createElement('textarea');
-      ta.value = code;
+      ta.value = value;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
       ta.remove();
     }
-    showToast('Kode Disalin', `Kode pemulihan ${code} berhasil disalin. Simpan di tempat aman.`, 'success');
+    showToast(successTitle, successMsg, 'success');
   } catch {
-    showToast('Catat Kode Pemulihan', `Salin manual kode ini: ${code}`, 'info');
+    showToast(fallbackTitle, `Catat manual: ${value}`, 'info');
   }
+}
+
+async function copyRecoveryCode(elementId) {
+  const code = document.getElementById(elementId)?.textContent?.trim();
+  if (!code) return;
+  await copyTextValue(
+    code,
+    'Kode Disalin',
+    `Kode pemulihan ${code} berhasil disalin. Simpan di tempat aman.`,
+    'Catat Kode Pemulihan'
+  );
 }
 
 function openForgotPasswordModal() {
@@ -833,6 +855,122 @@ function finishForgotPasswordFlow() {
   showToast('Password Direset', 'Silakan masuk menggunakan password baru Anda.', 'success');
 }
 
+function openForgotPinModal() {
+  const modal = document.getElementById('modalForgotPin');
+  if (!modal) return;
+  const emailEl = document.getElementById('forgotPinEmailInput');
+  const pwEl = document.getElementById('forgotPinPasswordInput');
+  const newPinEl = document.getElementById('forgotPinNewInput');
+  const alertEl = document.getElementById('forgotPinModalAlert');
+  const formView = document.getElementById('forgotPinFormView');
+  const successView = document.getElementById('forgotPinSuccessView');
+
+  lastResetOwnerPin = '';
+  const rememberedEmail = (document.getElementById('loginEmailInput')?.value || '').trim();
+  if (emailEl && !emailEl.value.trim()) emailEl.value = rememberedEmail;
+  if (pwEl) pwEl.value = '';
+  if (newPinEl) newPinEl.value = '';
+  if (alertEl) {
+    alertEl.textContent = '';
+    alertEl.classList.add('hidden');
+  }
+  if (formView) formView.classList.remove('hidden');
+  if (successView) successView.classList.add('hidden');
+
+  modal.classList.remove('hidden');
+  setTimeout(() => (emailEl?.value.trim() ? pwEl : emailEl)?.focus(), 50);
+}
+
+function closeForgotPinModal() {
+  const pwEl = document.getElementById('forgotPinPasswordInput');
+  if (pwEl) pwEl.value = '';
+  lastResetOwnerPin = '';
+  document.getElementById('modalForgotPin')?.classList.add('hidden');
+}
+
+async function handleResetOwnerPin() {
+  const emailEl = document.getElementById('forgotPinEmailInput');
+  const pwEl = document.getElementById('forgotPinPasswordInput');
+  const newPinEl = document.getElementById('forgotPinNewInput');
+  const alertEl = document.getElementById('forgotPinModalAlert');
+
+  const identifier = (emailEl?.value || '').trim();
+  const password = pwEl?.value || '';
+  const customPin = (newPinEl?.value || '').trim();
+
+  if (!identifier || !password) {
+    if (alertEl) {
+      alertEl.textContent = 'Email / username dan password Owner wajib diisi.';
+      alertEl.classList.remove('hidden');
+    }
+    return;
+  }
+  if (customPin && !/^\d{4}$/.test(customPin)) {
+    if (alertEl) {
+      alertEl.textContent = 'PIN baru harus tepat 4 digit angka (atau kosongkan untuk acak otomatis).';
+      alertEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  return withButtonLock('btnSubmitForgotPin', async () => {
+    try {
+      const res = await fetch('/api/auth/reset-owner-pin', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password, customPin })
+      });
+      const json = await res.json();
+
+      if (res.status === 403 && json.code === 'DEVICE_NOT_AUTHORIZED') {
+        closeForgotPinModal();
+        currentDeviceAuthorized = false;
+        showLoginScreenStep('password');
+        const pwAlert = document.getElementById('loginPwAlert');
+        if (pwAlert) {
+          pwAlert.textContent = json.message || 'Perangkat belum terhubung. Silakan masuk dengan Email & Password.';
+          pwAlert.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (!res.ok || !json.success || !json.generatedPin) {
+        if (alertEl) {
+          alertEl.textContent = json.message || 'Gagal mereset PIN Owner. Periksa email dan password.';
+          alertEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (alertEl) alertEl.classList.add('hidden');
+      lastResetOwnerPin = json.generatedPin;
+      const codeEl = document.getElementById('forgotPinNewCode');
+      if (codeEl) codeEl.textContent = json.generatedPin;
+      if (pwEl) pwEl.value = '';
+      if (newPinEl) newPinEl.value = '';
+      document.getElementById('forgotPinFormView')?.classList.add('hidden');
+      document.getElementById('forgotPinSuccessView')?.classList.remove('hidden');
+      showToast('PIN Owner Direset', `PIN baru ${json.generatedPin} siap digunakan.`, 'success');
+    } catch (err) {
+      if (alertEl) {
+        alertEl.textContent = 'Tidak dapat terhubung ke server. Periksa koneksi Anda.';
+        alertEl.classList.remove('hidden');
+      }
+    }
+  });
+}
+
+async function finishForgotPinFlow() {
+  const pinToUse = lastResetOwnerPin;
+  closeForgotPinModal();
+  if (!pinToUse) return;
+  selectedLoginRole = 'owner';
+  const pinInput = document.getElementById('pinInput');
+  if (pinInput) pinInput.value = pinToUse;
+  await handlePinLogin();
+}
+
 async function handlePasswordLogin() {
   const emailInput = document.getElementById('loginEmailInput');
   const pwInput = document.getElementById('loginPasswordInput');
@@ -860,19 +998,18 @@ async function handlePasswordLogin() {
         body: JSON.stringify({ identifier, password, rememberDevice })
       });
       const json = await res.json();
-      if (res.ok && json.success && json.user) {
+      if (res.ok && json.success) {
         currentDeviceAuthorized = Boolean(json.deviceAuthorized);
+        karyawanPinReady = Boolean(json.karyawanPinReady);
         if (alertEl) alertEl.classList.add('hidden');
         if (pwInput) {
           pwInput.value = '';
           pwInput.type = 'password';
         }
-        await loginAs(json.user);
+        showLoginScreenStep('role');
         showToast(
-          'Perangkat Terverifikasi',
-          json.deviceAuthorized
-            ? 'Perangkat ini diingat selama 30 hari untuk akses cepat menggunakan PIN.'
-            : 'Berhasil masuk untuk sesi ini saja (perangkat tidak diingat).',
+          json.persistentDevice ? 'Perangkat Diaktifkan (30 Hari)' : 'Perangkat Aktif Sementara',
+          'Pilih Owner atau Karyawan, lalu masukkan PIN 4 digit untuk masuk.',
           'success'
         );
       } else if (alertEl) {
@@ -899,9 +1036,20 @@ async function handleLockDevice() {
   showToast('Perangkat Dikunci', 'Akses PIN cepat pada perangkat ini telah dikunci.', 'info');
 }
 
+function updateKaryawanPinNotice() {
+  const noticeEl = document.getElementById('loginKaryawanNoPinNotice');
+  if (!noticeEl) return;
+  const shouldShow = selectedLoginRole === 'karyawan' && !karyawanPinReady;
+  noticeEl.classList.toggle('hidden', !shouldShow);
+}
+
 function selectRoleForLogin(role) {
   selectedLoginRole = role;
   showLoginScreenStep('pin');
+  updateKaryawanPinNotice();
+
+  document.getElementById('loginOwnerForgotPinWrap')?.classList.toggle('hidden', role !== 'owner');
+  document.getElementById('loginKaryawanForgotPinNote')?.classList.toggle('hidden', role !== 'karyawan');
 
   const titleEl = document.getElementById('loginRoleTitle');
   if (role === 'karyawan') {
@@ -966,10 +1114,14 @@ async function handlePinLogin() {
     });
     const json = await res.json();
     if (res.ok && json.success && json.user) {
+      if (json.karyawanPinReady !== undefined) {
+        karyawanPinReady = Boolean(json.karyawanPinReady);
+      }
       if (alertEl) alertEl.classList.add('hidden');
       await loginAs(json.user);
     } else if (res.status === 403 && json.code === 'DEVICE_NOT_AUTHORIZED') {
       currentDeviceAuthorized = false;
+      karyawanPinReady = false;
       if (pinInput) pinInput.value = '';
       showLoginScreenStep('password');
       const pwAlert = document.getElementById('loginPwAlert');
@@ -978,6 +1130,14 @@ async function handlePinLogin() {
         pwAlert.classList.remove('hidden');
       }
       showToast('Perangkat Belum Diizinkan', json.message || 'Masukkan Email & Password Owner terlebih dahulu.', 'warning');
+    } else if (json.code === 'NO_KARYAWAN_PIN') {
+      karyawanPinReady = false;
+      updateKaryawanPinNotice();
+      if (alertEl) {
+        alertEl.innerText = json.message || "Belum ada PIN Karyawan.";
+        alertEl.classList.remove('hidden');
+      }
+      if (pinInput) pinInput.value = '';
     } else {
       if (alertEl) {
         alertEl.innerText = json.message || "PIN tidak sesuai.";
@@ -1066,6 +1226,7 @@ async function logout(callServer = true, revokeDevice = false) {
   currentRole = null;
   activeBatchData = null;
   stopOwnerAutoRefresh();
+  clearAllRevealedUserPins(false);
   if (callServer) {
     try {
       await fetch('/api/auth/logout', {
@@ -1083,6 +1244,7 @@ async function logout(callServer = true, revokeDevice = false) {
 
   if (revokeDevice) {
     currentDeviceAuthorized = false;
+    karyawanPinReady = false;
     showLoginScreenStep('password');
     return;
   }
@@ -1093,6 +1255,7 @@ async function logout(callServer = true, revokeDevice = false) {
     if (meRes.ok) {
       const meJson = await meRes.json();
       currentDeviceAuthorized = Boolean(meJson.deviceAuthorized);
+      karyawanPinReady = Boolean(meJson.karyawanPinReady);
       nextStep = meJson.deviceAuthorized ? 'role' : 'password';
     }
   } catch {}
@@ -1518,10 +1681,29 @@ function handleFinishCooking() {
   handleActualInputChange();
 }
 
-function handleActualInputChange() {
+function handleActualInputChange(source = 'display') {
   const target = Math.max(1, Number(activeBatchData?.targetOutput || currentTargetPcs) || 100);
-  const actual = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value) || 0);
-  const reject = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value) || 0);
+  const actualInp = document.getElementById('actualOutputInput');
+  const rejectInp = document.getElementById('rejectOutputInput');
+
+  let actual = Math.max(0, parseInt(actualInp?.value) || 0);
+  let reject = Math.max(0, parseInt(rejectInp?.value) || 0);
+
+  if (source === 'reject') {
+    if (reject > target) {
+      reject = target;
+      if (rejectInp) rejectInp.value = reject;
+    }
+    actual = Math.max(0, target - reject);
+    if (actualInp) actualInp.value = actual;
+  } else if (source === 'actual') {
+    if (actualInp && String(actualInp.value).trim() !== '' && Number(actualInp.value) < 0) {
+      actualInp.value = 0;
+    }
+    reject = actual >= target ? 0 : (target - actual);
+    if (rejectInp) rejectInp.value = reject;
+  }
+
   const yieldPct = ((actual / target) * 100).toFixed(1);
   const diff = actual - target;
 
@@ -2014,9 +2196,11 @@ async function processImportRandu() {
 
       if (json.newCycle) cycleData = json.newCycle;
       if (json.locations) locationsData = json.locations;
-      await Promise.all([fetchInventorySummary(), fetchMaterialLogs(), fetchMasterData()]);
+      if (Array.isArray(json.finishedBatchStock)) finishedBatchStockData = json.finishedBatchStock;
+      await Promise.all([fetchInventorySummary(), fetchMaterialLogs(), fetchMasterData(), fetchBatches()]);
       updateCycleDOM();
       renderMultiLocationCards();
+      renderFinishedBatchStock();
       renderKitchenStockStatus();
       renderOwnerInventoryTable();
       resetRanduFileInput();
@@ -2060,7 +2244,9 @@ async function saveSpecialSample() {
         showToast("Gagal Mencatat", json.message || "Stok tidak mencukupi atau data salah.", "warning");
         return;
       }
-      await Promise.all([fetchInventorySummary(), fetchMaterialLogs(), fetchMasterData()]);
+      if (Array.isArray(json.finishedBatchStock)) finishedBatchStockData = json.finishedBatchStock;
+      await Promise.all([fetchInventorySummary(), fetchMaterialLogs(), fetchMasterData(), fetchBatches()]);
+      renderFinishedBatchStock();
       renderOwnerInventoryTable();
       renderKitchenStockStatus();
       closeSpecialModal();
@@ -2303,6 +2489,7 @@ async function saveRestockMaterial() {
 
 function openTransferModal() {
   refreshProductSelectOptions();
+  renderTransferFifoPreview();
   const modal = document.getElementById('modalTransfer');
   if (modal) modal.classList.remove('hidden');
 }
@@ -2310,6 +2497,167 @@ function openTransferModal() {
 function closeTransferModal() {
   const modal = document.getElementById('modalTransfer');
   if (modal) modal.classList.add('hidden');
+}
+
+function renderTransferFifoPreview() {
+  const box = document.getElementById('transferFifoPreview');
+  const prodKey = document.getElementById('transferProdSelect')?.value;
+  if (!box) return;
+
+  const qtyReq = Math.max(0, parseInt(document.getElementById('transferQtyVal')?.value) || 0);
+  const matching = (Array.isArray(finishedBatchStockData) ? finishedBatchStockData : []).filter(
+    (b) => b.productKey === prodKey && Number(b.remainingFreezer) > 0
+  );
+
+  if (matching.length === 0) {
+    box.innerHTML = `<div class="text-slate-500 font-medium">Belum ada batch stok di Freezer untuk produk ini.</div>`;
+    return;
+  }
+
+  let needed = qtyReq;
+  const rows = matching.map((b, idx) => {
+    const avail = Number(b.remainingFreezer) || 0;
+    const take = qtyReq > 0 ? Math.min(avail, needed) : 0;
+    if (qtyReq > 0) needed -= take;
+
+    const lvlDot = b.expiryLevel === 'merah' ? 'bg-rose-500' : (b.expiryLevel === 'kuning' ? 'bg-amber-500' : 'bg-emerald-500');
+    const takeTag = qtyReq > 0 && take > 0
+      ? `<span class="px-1.5 py-0.5 rounded bg-[#0F2C59] text-white font-bold">Ambil ${take} Pcs</span>`
+      : '';
+    return `
+      <div class="flex items-center justify-between gap-2 py-0.5 ${idx === 0 ? 'font-bold text-slate-800' : 'text-slate-600'}">
+        <div class="flex items-center gap-1.5 min-w-0 truncate">
+          <span class="w-2 h-2 rounded-full ${lvlDot} shrink-0"></span>
+          <span>Batch #${escHtml(b.batchNum || 1)} (${escHtml(b.productionDateLabel)} ➔ ${escHtml(b.expiryDateLabel)})</span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="font-mono">Sisa ${avail}</span>
+          ${takeTag}
+        </div>
+      </div>
+    `;
+  });
+
+  box.innerHTML = `
+    <div class="font-bold text-amber-900 flex items-center justify-between">
+      <span>Prioritas Potong FIFO (Terlama Dulu):</span>
+      ${qtyReq > 0 && needed > 0 ? `<span class="text-rose-700 font-bold">Kurang ${needed} Pcs</span>` : ''}
+    </div>
+    <div class="space-y-0.5">${rows.slice(0, 3).join('')}${matching.length > 3 ? `<div class="text-slate-400">+ ${matching.length - 3} batch berikutnya</div>` : ''}</div>
+  `;
+}
+
+function setFinishedBatchFilter(filter) {
+  currentFinishedBatchFilter = filter || 'all';
+  ['all', 'expiring', 'freezer', 'kedai'].forEach((f) => {
+    const btn = document.getElementById('btnFinishedFilter_' + f);
+    if (!btn) return;
+    if (f === currentFinishedBatchFilter) {
+      btn.className = f === 'expiring'
+        ? 'px-3 py-1.5 rounded-xl bg-amber-500 text-white font-bold transition'
+        : 'px-3 py-1.5 rounded-xl bg-[#0F2C59] text-white font-bold transition';
+    } else {
+      btn.className = 'px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition';
+    }
+  });
+  renderFinishedBatchStock();
+}
+
+function getExpiryBadgeHtml(batch) {
+  const days = Number(batch.daysLeft);
+  if (batch.isExpired || days <= 0) {
+    const past = Math.abs(days);
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-bold">
+      <span class="w-2 h-2 rounded-full bg-rose-500"></span> Kedaluwarsa${past > 0 ? ` (${past} hr lalu)` : ' (Hari ini)'}
+    </span>`;
+  }
+  if (batch.expiryLevel === 'merah') {
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-bold">
+      <span class="w-2 h-2 rounded-full bg-rose-500"></span> Kritis • Sisa ${days} hari
+    </span>`;
+  }
+  if (batch.expiryLevel === 'kuning') {
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[11px] font-bold">
+      <span class="w-2 h-2 rounded-full bg-amber-500"></span> Mendekati • Sisa ${days} hari
+    </span>`;
+  }
+  return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+    <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Aman • Sisa ${days} hari
+  </span>`;
+}
+
+function renderFinishedBatchStock() {
+  const tbody = document.getElementById('finishedBatchTableBody');
+  const countBadge = document.getElementById('finishedBatchCountBadge');
+  const warnBadge = document.getElementById('finishedBatchWarningBadge');
+  if (!tbody) return;
+
+  const allActive = Array.isArray(finishedBatchStockData) ? finishedBatchStockData : [];
+  if (countBadge) countBadge.textContent = `${allActive.length} Batch Aktif`;
+
+  const expiringCount = allActive.filter((b) => b.expiryLevel === 'kuning' || b.expiryLevel === 'merah').length;
+  if (warnBadge) {
+    if (expiringCount > 0) {
+      warnBadge.textContent = `⚠️ ${expiringCount} Perlu Prioritas FIFO`;
+      warnBadge.classList.remove('hidden');
+    } else {
+      warnBadge.classList.add('hidden');
+    }
+  }
+
+  let list = allActive;
+  if (currentFinishedBatchFilter === 'expiring') {
+    list = allActive.filter((b) => b.expiryLevel === 'kuning' || b.expiryLevel === 'merah');
+  } else if (currentFinishedBatchFilter === 'freezer') {
+    list = allActive.filter((b) => Number(b.remainingFreezer) > 0);
+  } else if (currentFinishedBatchFilter === 'kedai') {
+    list = allActive.filter((b) => Number(b.remainingKedai) > 0);
+  }
+
+  if (list.length === 0) {
+    const emptyMsg = allActive.length === 0
+      ? 'Belum ada batch produk jadi tersisa. Stok akan muncul otomatis beserta tanggal kedaluwarsanya setelah dapur selesai produksi.'
+      : 'Tidak ada batch yang cocok dengan filter ini.';
+    tbody.innerHTML = `<tr><td colspan="4" class="p-6 text-center text-slate-400">${escHtml(emptyMsg)}</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = list.map((b) => {
+    const rowBg = b.expiryLevel === 'merah'
+      ? 'bg-rose-50/40 hover:bg-rose-50/70'
+      : b.expiryLevel === 'kuning'
+      ? 'bg-amber-50/40 hover:bg-amber-50/70'
+      : 'hover:bg-slate-50';
+    const remFreezer = Number(b.remainingFreezer) || 0;
+    const remKedai = Number(b.remainingKedai) || 0;
+    const remTotal = Number(b.remainingTotal) || (remFreezer + remKedai);
+
+    return `
+      <tr class="${rowBg} transition">
+        <td class="p-3.5 align-top">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="font-bold text-[#0F2C59]">${escHtml(b.product || b.productKey)}</span>
+            ${b.isFifoPriorityFreezer ? '<span class="px-2 py-0.5 rounded-full bg-blue-100 text-[#0F2C59] text-[10px] font-black">Prioritas FIFO</span>' : ''}
+          </div>
+          <div class="text-[11px] text-slate-400 mt-0.5 font-mono">Batch #${escHtml(b.batchNum || 1)} · ${escHtml(b.id || b.batchId || '')}</div>
+        </td>
+        <td class="p-3.5 align-top">
+          <div class="font-bold text-slate-800">${escHtml(b.productionDateLabel)} <span class="text-slate-400">➔</span> <span class="${b.expiryLevel === 'merah' ? 'text-rose-700' : b.expiryLevel === 'kuning' ? 'text-amber-700' : 'text-[#0F2C59]'}">${escHtml(b.expiryDateLabel)}</span></div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Masa simpan ${Number(b.shelfLifeDays) || 30} hari</div>
+        </td>
+        <td class="p-3.5 align-top">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${remFreezer > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px]">Freezer: ${remFreezer} Pcs</span>` : ''}
+            ${remKedai > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-800 border border-purple-200 font-bold text-[11px]">Kedai: ${remKedai} Pcs</span>` : ''}
+          </div>
+          <div class="text-[11px] text-slate-500 mt-1 font-bold">Total Sisa: ${remTotal} Pcs</div>
+        </td>
+        <td class="p-3.5 align-top text-center">
+          ${getExpiryBadgeHtml(b)}
+        </td>
+      </tr>
+    `;
+  }).join('');
 }
 
 async function saveTransferStock() {
@@ -2335,9 +2683,14 @@ async function saveTransferStock() {
         cycleData = json.cycle;
         updateCycleDOM();
       }
+      if (Array.isArray(json.finishedBatchStock)) {
+        finishedBatchStockData = json.finishedBatchStock;
+      }
       renderMultiLocationCards();
+      renderFinishedBatchStock();
+      renderTransferFifoPreview();
       renderKitchenStockStatus();
-      await fetchMaterialLogs();
+      await Promise.all([fetchMaterialLogs(), fetchBatches()]);
       closeTransferModal();
       document.getElementById('transferQtyVal').value = '';
       document.getElementById('transferNotesVal').value = '';
@@ -2824,8 +3177,12 @@ function setOwnerInventorySubtab(subtab) {
   }
 
   renderMultiLocationCards();
+  renderFinishedBatchStock();
   renderOwnerInventoryTable();
   renderMaterialLogs();
+  if (currentInventorySubtab === 'finished') {
+    fetchInventorySummary();
+  }
   closeOwnerMobileSidebar();
 }
 
@@ -2885,6 +3242,7 @@ function setOwnerTab(tab, skipSubtabSync = false) {
       return;
     }
     renderMultiLocationCards();
+    renderFinishedBatchStock();
     renderOwnerInventoryTable();
     renderMaterialLogs();
   } else if (tab === 'bom') {
@@ -2905,11 +3263,92 @@ async function fetchAndRenderUsers() {
       const json = await res.json();
       if (Array.isArray(json.users)) {
         usersData = json.users;
+        karyawanPinReady = usersData.some(u => u.role === 'karyawan');
         renderOwnerAccountsList();
       }
     }
   } catch (err) {
     console.warn("Failed loading users:", err.message);
+  }
+}
+
+function clearRevealedPinTimers(userId) {
+  const entry = revealedUserPins[userId];
+  if (!entry) return;
+  if (entry.timeoutId) clearTimeout(entry.timeoutId);
+  if (entry.intervalId) clearInterval(entry.intervalId);
+}
+
+function hideRevealedUserPin(userId, shouldRender = true) {
+  clearRevealedPinTimers(userId);
+  delete revealedUserPins[userId];
+  if (shouldRender) renderOwnerAccountsList();
+}
+
+function clearAllRevealedUserPins(shouldRender = false) {
+  Object.keys(revealedUserPins).forEach((id) => {
+    clearRevealedPinTimers(id);
+    delete revealedUserPins[id];
+  });
+  if (shouldRender) renderOwnerAccountsList();
+}
+
+async function copyRevealedUserPin(userId) {
+  const entry = revealedUserPins[userId];
+  const user = usersData.find(u => u.id === userId);
+  if (!entry || !entry.pin) return;
+  await copyTextValue(
+    entry.pin,
+    'PIN Disalin',
+    `PIN ${user?.name || 'pengguna'} siap digunakan.`,
+    'Salin PIN'
+  );
+}
+
+async function handleViewUserPin(userId) {
+  if (!userId) return;
+  try {
+    const res = await apiFetch(`/api/users/${encodeURIComponent(userId)}/pin`);
+    const json = await res.json();
+    if (!res.ok || !json.success || !json.pin) {
+      if (json.code === 'LEGACY_PIN_UNAVAILABLE') {
+        clearRevealedPinTimers(userId);
+        revealedUserPins[userId] = {
+          legacyError: json.message || "PIN lama belum tersimpan untuk fitur Lihat PIN. Klik 'Buat PIN Baru' sekali agar bisa dilihat."
+        };
+        renderOwnerAccountsList();
+        showToast('PIN Belum Tersimpan', "Klik 'Buat PIN Baru' sekali agar PIN bisa dilihat kapan saja.", 'info');
+      } else {
+        showToast('Gagal Membuka PIN', json.message || 'PIN tidak dapat ditampilkan.', 'warning');
+      }
+      return;
+    }
+
+    clearRevealedPinTimers(userId);
+    const expiresAt = Date.now() + 15000;
+    const timeoutId = setTimeout(() => hideRevealedUserPin(userId), 15000);
+    const intervalId = setInterval(() => {
+      const entry = revealedUserPins[userId];
+      if (!entry || Date.now() >= entry.expiresAt) {
+        hideRevealedUserPin(userId);
+        return;
+      }
+      const el = document.querySelector(`[data-pin-countdown="${userId}"]`);
+      if (el) {
+        const secs = Math.max(1, Math.ceil((entry.expiresAt - Date.now()) / 1000));
+        el.textContent = `Sembunyi otomatis ${secs} dtk`;
+      }
+    }, 1000);
+
+    revealedUserPins[userId] = {
+      pin: String(json.pin),
+      expiresAt,
+      timeoutId,
+      intervalId
+    };
+    renderOwnerAccountsList();
+  } catch (err) {
+    showToast('Koneksi Gagal', 'Tidak dapat menghubungi server.', 'warning');
   }
 }
 
@@ -2933,9 +3372,14 @@ function renderOwnerAccountsList() {
       ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">👑 Owner</span>`
       : `<span class="px-2 py-0.5 rounded-full bg-blue-100 text-[#0F2C59] text-[10px] font-bold">👨‍🍳 Karyawan</span>`;
 
+    const revealed = revealedUserPins[u.id];
+    const isPinShowing = Boolean(revealed && revealed.pin && Date.now() < revealed.expiresAt);
+    const isLegacyNotice = Boolean(revealed && revealed.legacyError);
+    const secsLeft = isPinShowing ? Math.max(1, Math.ceil((revealed.expiresAt - Date.now()) / 1000)) : 0;
+
     return `
       <div class="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-slate-50 transition">
-        <div class="space-y-1">
+        <div class="space-y-1.5 min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="font-bold text-sm text-slate-800">${escHtml(u.name)}</span>
             ${rolePill}
@@ -2943,8 +3387,32 @@ function renderOwnerAccountsList() {
             ${u.mustRotatePin ? '<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">PIN Awal (Ganti Segera)</span>' : ''}
           </div>
           <div class="text-[11px] text-slate-400">Terdaftar: ${escHtml(u.createdAt || '-')}</div>
+          ${isPinShowing ? `
+            <div class="mt-1.5 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50/80 border border-blue-200">
+              <span class="text-[11px] font-bold text-slate-600">PIN:</span>
+              <code class="font-mono font-black text-base tracking-[0.3em] text-[#0F2C59] select-all">${escHtml(revealed.pin)}</code>
+              <button type="button" onclick="copyRevealedUserPin('${escHtml(u.id)}')" class="px-2 py-0.5 rounded-lg bg-[#0F2C59] hover:bg-[#1E4E8C] text-white font-bold text-[11px] transition">
+                Salin
+              </button>
+              <span data-pin-countdown="${escHtml(u.id)}" class="text-[10px] font-semibold text-slate-500">Sembunyi otomatis ${secsLeft} dtk</span>
+            </div>
+          ` : ''}
+          ${isLegacyNotice ? `
+            <div class="mt-1.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium">
+              ${escHtml(revealed.legacyError)}
+            </div>
+          ` : ''}
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center flex-wrap gap-2 shrink-0">
+          ${(isPinShowing || isLegacyNotice) ? `
+            <button type="button" onclick="hideRevealedUserPin('${escHtml(u.id)}')" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
+              Sembunyikan
+            </button>
+          ` : `
+            <button type="button" onclick="handleViewUserPin('${escHtml(u.id)}')" class="px-3 py-1.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-[#0F2C59] font-bold text-xs transition">
+              Lihat PIN
+            </button>
+          `}
           <button type="button" onclick="handleResetUserPin('${escHtml(u.id)}')" class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-300 text-slate-700 hover:text-[#0F2C59] font-bold text-xs transition">
             Buat PIN Baru
           </button>
@@ -2974,21 +3442,7 @@ function showGeneratedPinBanner(user, pin) {
 async function copyGeneratedPin() {
   const code = document.getElementById('generatedPinCode')?.textContent?.trim();
   if (!code) return;
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(code);
-    } else {
-      const ta = document.createElement('textarea');
-      ta.value = code;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-    }
-    showToast("PIN Disalin", `PIN ${code} siap dibagikan.`, "success");
-  } catch {
-    showToast("Info PIN", `Catat PIN: ${code}`, "info");
-  }
+  await copyTextValue(code, 'PIN Disalin', `PIN ${code} siap dibagikan.`, 'Info PIN');
 }
 
 async function handleCreateUserAccount() {
@@ -3046,6 +3500,7 @@ async function handleResetUserPin(userId) {
       return;
     }
 
+    hideRevealedUserPin(userId, false);
     showGeneratedPinBanner(json.user, json.generatedPin);
     await fetchAndRenderUsers();
     showToast("PIN Baru Dibuat", `Catat PIN baru untuk ${json.user.name}.`, "success");
@@ -3075,6 +3530,7 @@ async function handleDeleteUserAccount(userId) {
       return;
     }
 
+    hideRevealedUserPin(userId, false);
     document.getElementById('generatedPinBanner')?.classList.add('hidden');
     await fetchAndRenderUsers();
     showToast("Akun Dihapus", `Akun "${user.name}" telah dihapus permanen.`, "warning");
@@ -4715,6 +5171,7 @@ async function refreshOwnerData() {
     renderOwnerBatchTable();
     renderOwnerInventoryTable();
     renderMultiLocationCards();
+    renderFinishedBatchStock();
     drawChart(currentOwnerPeriod);
     if (ind) ind.textContent = `Diperbarui ${new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   } catch (err) {
@@ -4819,14 +5276,21 @@ window.openTransferModal = openTransferModal;
 window.closeTransferModal = closeTransferModal;
 window.saveTransferStock = saveTransferStock;
 window.renderMultiLocationCards = renderMultiLocationCards;
+window.setFinishedBatchFilter = setFinishedBatchFilter;
+window.renderFinishedBatchStock = renderFinishedBatchStock;
+window.renderTransferFifoPreview = renderTransferFifoPreview;
 window.renderMaterialLogs = renderMaterialLogs;
 window.toggleInventoryDropdown = toggleInventoryDropdown;
 window.setOwnerInventorySubtab = setOwnerInventorySubtab;
 window.fetchAndRenderUsers = fetchAndRenderUsers;
 window.handleCreateUserAccount = handleCreateUserAccount;
+window.handleViewUserPin = handleViewUserPin;
+window.hideRevealedUserPin = hideRevealedUserPin;
+window.copyRevealedUserPin = copyRevealedUserPin;
 window.handleResetUserPin = handleResetUserPin;
 window.handleDeleteUserAccount = handleDeleteUserAccount;
 window.copyGeneratedPin = copyGeneratedPin;
+window.copyTextValue = copyTextValue;
 window.showLoginScreenStep = showLoginScreenStep;
 window.togglePasswordVisibility = togglePasswordVisibility;
 window.showForgotPasswordHelp = showForgotPasswordHelp;
@@ -4834,6 +5298,10 @@ window.openForgotPasswordModal = openForgotPasswordModal;
 window.closeForgotPasswordModal = closeForgotPasswordModal;
 window.handleResetPasswordWithRecovery = handleResetPasswordWithRecovery;
 window.finishForgotPasswordFlow = finishForgotPasswordFlow;
+window.openForgotPinModal = openForgotPinModal;
+window.closeForgotPinModal = closeForgotPinModal;
+window.handleResetOwnerPin = handleResetOwnerPin;
+window.finishForgotPinFlow = finishForgotPinFlow;
 window.copyRecoveryCode = copyRecoveryCode;
 window.handlePasswordLogin = handlePasswordLogin;
 window.handleLockDevice = handleLockDevice;

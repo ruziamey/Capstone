@@ -10,7 +10,7 @@
   <!-- Local self-contained Tailwind styling for 100% offline & fast rendering -->
   <script src="./vendor/tailwind.js"></script>
   <link rel="stylesheet" href="./css/style.css?v=20261202p2">
-  <script src="./js/app.js?v=20261202p3"></script>
+  <script src="./js/app.js?v=20261207p4"></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col">
 
@@ -108,7 +108,7 @@
                 </form>
 
                 <p class="text-[11px] text-slate-400 text-center pt-1">
-                  🔒 Terlindungi untuk publik • Setelah masuk sekali, perangkat ini cukup pakai PIN
+                  🔒 Terlindungi untuk publik • Setelah masuk email, pilih Owner/Karyawan &amp; masukkan PIN
                 </p>
               </div>
 
@@ -154,6 +154,11 @@
                   <p class="text-xs text-slate-500 mt-0.5">Masukkan 4 digit PIN Anda</p>
                 </div>
 
+                <!-- Notice when Owner hasn't created any Karyawan PIN yet -->
+                <div id="loginKaryawanNoPinNotice" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold text-center leading-relaxed fade-in">
+                  Belum ada PIN Karyawan. Owner harus masuk dahulu lewat pilihan <strong>Owner</strong> untuk membuatkan PIN di menu <strong>Kelola Akun &amp; PIN</strong>.
+                </div>
+
                 <!-- Error Message Alert -->
                 <div id="loginPinAlert" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold text-center fade-in">
                 </div>
@@ -186,6 +191,15 @@
                   <span>Masuk Sekarang</span>
                   <span>→</span>
                 </button>
+
+                <div id="loginOwnerForgotPinWrap" class="hidden text-center pt-1">
+                  <button type="button" onclick="openForgotPinModal()" class="text-xs font-bold text-[#B5212A] hover:underline">
+                    Lupa PIN Owner?
+                  </button>
+                </div>
+                <div id="loginKaryawanForgotPinNote" class="hidden text-center pt-1 text-[11px] text-slate-400">
+                  Lupa PIN? Silahkan hubungi Owner untuk meminta PIN.
+                </div>
               </div>
 
             </div>
@@ -421,7 +435,7 @@
             <div class="p-3.5 rounded-2xl bg-emerald-50/70 border-2 border-emerald-200 focus-within:border-emerald-500 transition">
               <label for="actualOutputInput" class="block text-xs font-bold text-emerald-800 mb-1.5 uppercase">✓ Hasil Bagus / Siap Jual (Pcs)</label>
               <div class="relative">
-                <input type="number" id="actualOutputInput" min="0" value="0" oninput="handleActualInputChange()" 
+                <input type="number" id="actualOutputInput" min="0" value="0" onfocus="this.select()" oninput="handleActualInputChange('actual')" 
                   class="touch-target w-full text-center text-3xl font-black text-emerald-900 bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-400 transition">
                 <span class="absolute right-3.5 top-4 text-xs font-bold text-emerald-600 uppercase">Pcs</span>
               </div>
@@ -431,7 +445,7 @@
             <div class="p-3.5 rounded-2xl bg-rose-50/70 border-2 border-rose-200 focus-within:border-[#B5212A] transition">
               <label for="rejectOutputInput" class="block text-xs font-bold text-[#B5212A] mb-1.5 uppercase">✕ Tidak Lolos / Gagal (Pcs)</label>
               <div class="relative">
-                <input type="number" id="rejectOutputInput" min="0" value="0" oninput="handleActualInputChange()" 
+                <input type="number" id="rejectOutputInput" min="0" value="0" onfocus="this.select()" oninput="handleActualInputChange('reject')" 
                   class="touch-target w-full text-center text-3xl font-black text-[#B5212A] bg-white border border-rose-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-400 transition">
                 <span class="absolute right-3.5 top-4 text-xs font-bold text-rose-500 uppercase">Pcs</span>
               </div>
@@ -1020,6 +1034,49 @@
           <div id="finishedLocationCardsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <!-- Rendered dynamically by renderMultiLocationCards() -->
           </div>
+
+          <!-- RINCIAN STOK PER BATCH & TANGGAL KEDALUWARSA (FIFO) -->
+          <div id="finishedBatchStockCard" class="bg-white rounded-3xl border border-slate-200 border-t-4 border-t-emerald-500 shadow-sm overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h4 class="font-bold text-slate-800 text-sm sm:text-base">Rincian Stok per Batch (Urutan FIFO)</h4>
+                  <span id="finishedBatchCountBadge" class="text-[11px] bg-blue-50 text-[#0F2C59] border border-blue-200 font-bold px-2.5 py-0.5 rounded-full">0 Batch Aktif</span>
+                  <span id="finishedBatchWarningBadge" class="hidden text-[11px] bg-amber-100 text-amber-800 border border-amber-200 font-bold px-2.5 py-0.5 rounded-full">0 Mendekati Expired</span>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">Batch paling lama / terdekat tanggal kedaluwarsa otomatis berada di urutan atas agar keluar lebih dulu.</p>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+                <button type="button" id="btnFinishedFilter_all" onclick="setFinishedBatchFilter('all')" class="px-3 py-1.5 rounded-xl bg-[#0F2C59] text-white font-bold transition">Semua</button>
+                <button type="button" id="btnFinishedFilter_expiring" onclick="setFinishedBatchFilter('expiring')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-800 font-semibold transition">Mendekati Expired</button>
+                <button type="button" id="btnFinishedFilter_freezer" onclick="setFinishedBatchFilter('freezer')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition">Di Freezer</button>
+                <button type="button" id="btnFinishedFilter_kedai" onclick="setFinishedBatchFilter('kedai')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition">Di Kedai</button>
+              </div>
+            </div>
+
+            <div class="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
+              <span class="font-bold text-slate-500">Penanda Masa Simpan:</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Aman (&gt; 14 hari)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Mendekati Expired (8–14 hari)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Kritis / Kedaluwarsa (≤ 7 hari)</span>
+            </div>
+
+            <div class="overflow-x-auto custom-scroll">
+              <table class="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                    <th class="p-3.5">Produk &amp; Kode Batch</th>
+                    <th class="p-3.5">Tgl Produksi ➔ Kedaluwarsa</th>
+                    <th class="p-3.5">Sisa Stok (Lokasi)</th>
+                    <th class="p-3.5 text-center">Status Kedaluwarsa</th>
+                  </tr>
+                </thead>
+                <tbody id="finishedBatchTableBody" class="divide-y divide-slate-100 font-medium text-slate-700">
+                  <!-- Rendered dynamically by renderFinishedBatchStock() -->
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         <!-- SUB-BAB 3: RIWAYAT & ARUS BARANG -->
@@ -1150,7 +1207,7 @@
           <div id="generatedPinBanner" class="hidden p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <div class="text-xs font-bold text-emerald-900">PIN Login untuk <span id="generatedPinUserLabel">-</span>:</div>
-              <div class="text-[11px] text-emerald-700 mt-0.5">Catat atau bagikan ke orang yang bersangkutan. Demi keamanan, PIN hanya ditampilkan kali ini.</div>
+              <div class="text-[11px] text-emerald-700 mt-0.5">Catat atau bagikan ke orang yang bersangkutan. Anda juga bisa memeriksanya lagi lewat tombol Lihat PIN.</div>
             </div>
             <div class="flex items-center gap-2 shrink-0">
               <span id="generatedPinCode" class="px-4 py-2 bg-white border border-emerald-300 rounded-xl font-black text-2xl tracking-[0.35em] text-[#0F2C59]">0000</span>
@@ -1164,7 +1221,7 @@
           <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
             <div>
               <h4 class="font-bold text-slate-800 text-base">Daftar Akun Terdaftar</h4>
-              <p class="text-xs text-slate-400">Anda bisa membuatkan PIN baru jika lupa atau menghapus akun yang tidak aktif.</p>
+              <p class="text-xs text-slate-400">Anda bisa melihat PIN yang tersimpan, membuatkan PIN baru jika lupa, atau menghapus akun yang tidak aktif.</p>
             </div>
             <span id="accountsCountBadge" class="text-xs bg-rose-50 text-[#B5212A] border border-rose-200 font-bold px-3 py-1 rounded-xl">0 Akun</span>
           </div>
@@ -1322,7 +1379,7 @@
       <div class="space-y-3.5 mb-5 text-xs">
         <div>
           <label class="block font-bold text-slate-700 mb-1">Pilih Produk Jadi:</label>
-          <select id="transferProdSelect" class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500">
+          <select id="transferProdSelect" onchange="renderTransferFifoPreview()" class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold bg-slate-50 focus:bg-white focus:ring-2 focus:ring-blue-500">
             <option value="batagor">🥢 Batagor Super (Vakum)</option>
             <option value="pempek_lenjer">🥟 Pempek Lenjer (Vakum)</option>
             <option value="pempek_crispy">✨ Pempek Crispy (Vakum)</option>
@@ -1332,7 +1389,7 @@
 
         <div>
           <label class="block font-bold text-slate-700 mb-1">Jumlah Pcs yang Dipindahkan:</label>
-          <input type="number" id="transferQtyVal" min="1" placeholder="Contoh: 20" class="w-full p-2.5 rounded-xl border border-slate-300 font-black text-sm text-[#0F2C59] focus:ring-2 focus:ring-blue-500">
+          <input type="number" id="transferQtyVal" min="1" oninput="renderTransferFifoPreview()" placeholder="Contoh: 20" class="w-full p-2.5 rounded-xl border border-slate-300 font-black text-sm text-[#0F2C59] focus:ring-2 focus:ring-blue-500">
         </div>
 
         <div class="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-1 text-slate-600">
@@ -1342,6 +1399,10 @@
             <span>➔</span>
             <span class="font-bold text-blue-800">🥢 Stok Transit Kedai (Siap Saji)</span>
           </div>
+        </div>
+
+        <div id="transferFifoPreview" class="p-3 bg-amber-50/70 border border-amber-200 rounded-xl space-y-1 text-[11px] text-slate-700">
+          <!-- Rendered by renderTransferFifoPreview() -->
         </div>
 
         <div>
@@ -1805,6 +1866,67 @@
         <button type="button" onclick="finishForgotPasswordFlow()" class="w-full py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#1E4E8C] text-white font-bold transition">
           Lanjut Masuk
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LUPA PIN OWNER (VERIFIKASI EMAIL & PASSWORD) -->
+  <div id="modalForgotPin" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 hidden">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div>
+          <h3 class="font-black text-[#0F2C59] text-base">Lupa PIN Owner</h3>
+          <p class="text-[11px] text-slate-400">Verifikasi Email &amp; Password Owner untuk membuat PIN baru.</p>
+        </div>
+        <button type="button" onclick="closeForgotPinModal()" class="text-slate-400 hover:text-slate-600 p-1 font-bold text-lg" aria-label="Tutup">✕</button>
+      </div>
+
+      <div id="forgotPinModalAlert" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"></div>
+
+      <form id="forgotPinFormView" onsubmit="event.preventDefault(); handleResetOwnerPin();" class="space-y-3 text-xs">
+        <div>
+          <label for="forgotPinEmailInput" class="block font-bold text-slate-700 mb-1">Email / Username Owner</label>
+          <input type="text" id="forgotPinEmailInput" maxlength="80" placeholder="Contoh: owner@jeolfood.id" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
+        </div>
+        <div>
+          <label for="forgotPinPasswordInput" class="block font-bold text-slate-700 mb-1">Password Owner</label>
+          <input type="password" id="forgotPinPasswordInput" maxlength="100" placeholder="Masukkan password akun Owner" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
+        </div>
+        <div>
+          <label for="forgotPinNewInput" class="block font-bold text-slate-700 mb-1">PIN Baru 4 Digit <span class="text-slate-400 font-medium">(Opsional)</span></label>
+          <input type="text" inputmode="numeric" id="forgotPinNewInput" maxlength="4" placeholder="Contoh: 2580 (kosongkan = acak otomatis)" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 4)" class="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold tracking-[0.25em] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal text-[#0F2C59] focus:ring-2 focus:ring-rose-400 focus:outline-none">
+          <p class="text-[11px] text-slate-400 mt-1">Isi 4 angka pilihan sendiri (hindari 1234/8888/angka kembar), atau biarkan kosong untuk dibuatkan otomatis.</p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="closeForgotPinModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">
+            Batal
+          </button>
+          <button id="btnSubmitForgotPin" type="submit" class="px-4 py-2.5 bg-[#B5212A] hover:bg-[#9F1A22] text-white font-bold rounded-xl shadow-sm transition">
+            Buat PIN Baru
+          </button>
+        </div>
+      </form>
+
+      <div id="forgotPinSuccessView" class="hidden space-y-3 text-xs">
+        <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
+          <div class="font-black text-emerald-900 text-sm">✓ PIN Owner Baru Siap Digunakan!</div>
+          <p class="text-[11px] text-emerald-800 leading-relaxed">PIN lama otomatis dinonaktifkan. Anda juga bisa melihat kembali PIN ini di menu <strong>Kelola Akun &amp; PIN</strong>.</p>
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
+            <code id="forgotPinNewCode" class="font-mono font-black text-2xl text-[#0F2C59] tracking-[0.35em] select-all">0000</code>
+            <button type="button" onclick="copyTextValue(document.getElementById('forgotPinNewCode').textContent, 'PIN Disalin', 'PIN Owner baru berhasil disalin.')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shrink-0">
+              Salin PIN
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeForgotPinModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">
+            Tutup
+          </button>
+          <button type="button" onclick="finishForgotPinFlow()" class="flex-1 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#1E4E8C] text-white font-bold transition">
+            Gunakan PIN &amp; Masuk →
+          </button>
+        </div>
       </div>
     </div>
   </div>

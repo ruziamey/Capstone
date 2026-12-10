@@ -2,6 +2,75 @@
 // Works identically in Cloudflare Workers and Node.js 20+
 
 const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+export const WEAK_PINS = new Set([
+  "0000", "1111", "1234", "2222", "3333", "4444",
+  "5555", "6666", "7777", "8888", "9999"
+]);
+
+function fromHex(hexStr) {
+  if (typeof hexStr !== "string" || hexStr.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(hexStr)) {
+    return null;
+  }
+  const bytes = new Uint8Array(hexStr.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hexStr.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+async function derivePinAesKey(salt, pepper = "") {
+  const material = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    textEncoder.encode(`jeol-pin-enc-v1:${String(pepper)}:${String(salt)}`)
+  );
+  return await globalThis.crypto.subtle.importKey(
+    "raw",
+    material,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"]
+  );
+}
+
+/**
+ * Encrypts a 4-digit PIN using AES-256-GCM so authorized Owners can view saved PINs without storing plaintext.
+ */
+export async function encryptPin(pin, salt, pepper = "") {
+  const iv = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(iv);
+  const key = await derivePinAesKey(salt, pepper);
+  const cipherBuf = await globalThis.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    textEncoder.encode(String(pin))
+  );
+  return `v1:${toHex(iv)}:${toHex(cipherBuf)}`;
+}
+
+/**
+ * Decrypts a stored AES-256-GCM PIN payload; returns null for legacy/invalid values.
+ */
+export async function decryptPin(encryptedValue, salt, pepper = "") {
+  if (!encryptedValue || typeof encryptedValue !== "string") return null;
+  const parts = encryptedValue.split(":");
+  if (parts.length !== 3 || parts[0] !== "v1") return null;
+  const iv = fromHex(parts[1]);
+  const cipherBytes = fromHex(parts[2]);
+  if (!iv || iv.length !== 12 || !cipherBytes || cipherBytes.length === 0) return null;
+  try {
+    const key = await derivePinAesKey(salt, pepper);
+    const plainBuf = await globalThis.crypto.subtle.decrypt(
+      { name: "AES-GCM", iv },
+      key,
+      cipherBytes
+    );
+    return textDecoder.decode(plainBuf);
+  } catch {
+    return null;
+  }
+}
 
 export function toHex(bytes) {
   return Array.from(new Uint8Array(bytes))

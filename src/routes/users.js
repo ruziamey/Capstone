@@ -70,6 +70,19 @@ usersRouter.post("/", async (c) => {
   }
 });
 
+usersRouter.get("/:id/pin", async (c) => {
+  try {
+    const userId = c.req.param("id");
+    const res = await store.revealUserPin(userId, c.env);
+    if (!res.success) {
+      return c.json({ success: false, code: res.code, message: res.message }, res.status || 400);
+    }
+    return c.json(res);
+  } catch (err) {
+    return c.json({ success: false, message: err.message }, 400);
+  }
+});
+
 usersRouter.post("/:id/reset-pin", async (c) => {
   try {
     const userId = c.req.param("id");
