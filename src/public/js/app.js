@@ -113,12 +113,22 @@ function getLiveTimeWib() {
 function updateLiveDates() {
   const fullDateStr = getLiveDateFull();
   const shortDateStr = getLiveDateShort();
+  const fullLongDateStr = new Date().toLocaleDateString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
 
   const kDate = document.getElementById('kitchenLiveDateHeader');
   if (kDate) kDate.textContent = fullDateStr;
 
+  const oTopDate = document.getElementById('ownerTopFullDate');
+  if (oTopDate) oTopDate.textContent = fullLongDateStr;
+
   const oDate = document.getElementById('ownerLiveDateBadge');
-  if (oDate) oDate.textContent = `Periode: ${shortDateStr}`;
+  if (oDate) oDate.textContent = `Ledger Date: ${shortDateStr}`;
 
   const cDate = document.getElementById('closeModalLiveDate');
   if (cDate) cDate.textContent = shortDateStr;
@@ -392,9 +402,9 @@ function renderOwnerStoreStatus() {
       pill.className = "text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 flex items-center gap-1.5 border border-emerald-200 shadow-2xs";
       pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span>Shift Aktif (${openedAt})</span>`;
     } else {
-      const closedTime = escHtml(closeRec?.closedAt || storeStatusData.closedAt || 'Belum Buka');
+      const closedTime = escHtml(closeRec?.closedAt || storeStatusData.closedAt || 'Standby');
       pill.className = "text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 flex items-center gap-1.5 border border-slate-200";
-      pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span> <span>${closeRec ? `Shift Tutup (${closedTime})` : 'Toko Belum Buka'}</span>`;
+      pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-slate-400"></span> <span>${closeRec ? `Shift Ditutup (${closedTime})` : 'Outlet Standby'}</span>`;
     }
   }
 
@@ -406,14 +416,14 @@ function renderOwnerStoreStatus() {
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <div class="flex items-center gap-2 flex-wrap">
-              <h4 class="font-bold text-slate-800 text-sm sm:text-base">Kedai &amp; Dapur Sedang Buka</h4>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider animate-pulse">Shift Aktif</span>
+              <h4 class="font-bold text-slate-800 text-sm sm:text-base">Operasional Outlet &amp; Production Line Aktif</h4>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider animate-pulse">Live Shift</span>
             </div>
-            <p class="text-xs text-slate-600 mt-0.5">Dibuka pukul <strong class="text-slate-800">${openedAt}</strong> oleh <strong class="text-slate-800">${openedBy}</strong>.</p>
+            <p class="text-xs text-slate-600 mt-0.5">Shift dibuka pukul <strong class="text-slate-800">${openedAt}</strong> • PIC: <strong class="text-slate-800">${openedBy}</strong>.</p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <span class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white text-emerald-800 border border-emerald-200 flex items-center gap-1.5 shadow-2xs">
-              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> Dapur Beroperasi
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> Production Active
             </span>
           </div>
         </div>
@@ -426,47 +436,47 @@ function renderOwnerStoreStatus() {
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <div class="flex items-center gap-2 flex-wrap">
-              <h4 class="font-bold text-slate-800 text-sm sm:text-base">Rekap Tutup Shift Terakhir</h4>
+              <h4 class="font-bold text-slate-800 text-sm sm:text-base">End-of-Day Reconciliation Report</h4>
               <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${isCocok ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'}">
-                ${isCocok ? '✓ Cocok' : 'Ada Selisih'}
+                ${isCocok ? '✓ Reconciled (0 Variance)' : 'Variance Detected'}
               </span>
             </div>
-            <p class="text-xs text-slate-500 mt-0.5">Ditutup pukul <strong class="text-slate-700">${escHtml(closeRec.closedAt)}</strong> (${escHtml(closeRec.date || 'Hari Ini')}) oleh <strong class="text-slate-700">${closedBy}</strong>.</p>
+            <p class="text-xs text-slate-500 mt-0.5">Closing pukul <strong class="text-slate-700">${escHtml(closeRec.closedAt)}</strong> (${escHtml(closeRec.date || 'Hari Ini')}) • PIC: <strong class="text-slate-700">${closedBy}</strong>.</p>
           </div>
           <span class="text-xs font-bold text-slate-600 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200">
-            Shift Selesai
+            Shift Closed
           </span>
         </div>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Sisa di Kedai:</span>
+            <span class="text-slate-400 text-[10px] block font-medium uppercase tracking-wider">Outlet Stock:</span>
             <span class="font-bold text-slate-800 text-sm">${Number(closeRec.physicalKedai) || 0} Pcs</span>
           </div>
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Sisa di Freezer:</span>
+            <span class="text-slate-400 text-[10px] block font-medium uppercase tracking-wider">Buffer Freezer:</span>
             <span class="font-bold text-slate-800 text-sm">${Number(closeRec.physicalFreezer) || 0} Pcs</span>
           </div>
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Total Hitung Fisik:</span>
+            <span class="text-slate-400 text-[10px] block font-medium uppercase tracking-wider">Physical Count:</span>
             <span class="font-black text-[#0F2C59] text-sm">${Number(closeRec.totalPhysical) || 0} Pcs</span>
           </div>
           <div class="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-            <span class="text-slate-400 text-[10px] block font-medium">Selisih Hitungan:</span>
+            <span class="text-slate-400 text-[10px] block font-medium uppercase tracking-wider">Stock Variance:</span>
             <span class="font-black text-sm ${isCocok ? 'text-emerald-600' : 'text-amber-600'}">
-              ${isCocok ? '0 Pcs (Cocok)' : `${closeRec.difference > 0 ? '+' : ''}${closeRec.difference} Pcs`}
+              ${isCocok ? '0 Pcs (Matched)' : `${closeRec.difference > 0 ? '+' : ''}${closeRec.difference} Pcs`}
             </span>
           </div>
         </div>
 
-        ${closeRec.notes ? `<div class="text-[11px] text-slate-500 pt-1 italic">Catatan: "${escHtml(closeRec.notes)}"</div>` : ''}
+        ${closeRec.notes ? `<div class="text-[11px] text-slate-500 pt-1 italic">Closing Notes: "${escHtml(closeRec.notes)}"</div>` : ''}
       `;
     } else {
       banner.className = "bg-white rounded-3xl border border-slate-200 p-5 shadow-sm transition-all";
       banner.innerHTML = `
         <div>
-          <h4 class="font-bold text-slate-800 text-sm sm:text-base">Toko Belum Dibuka Hari Ini</h4>
-          <p class="text-xs text-slate-500 mt-0.5">Menunggu Karyawan membuka toko untuk memulai shift hari ini.</p>
+          <h4 class="font-bold text-slate-800 text-sm sm:text-base">Outlet &amp; Kitchen Belum Beroperasi</h4>
+          <p class="text-xs text-slate-500 mt-0.5">Menunggu tim operasional membuka shift harian untuk mengaktifkan pencatatan produksi &amp; stok.</p>
         </div>
       `;
     }
@@ -634,16 +644,16 @@ function updateCycleDOM() {
   if (elAkhir) elAkhir.innerHTML = `${sisaAkhir} <span class="text-xs font-normal">Pcs</span>`;
 
   if (elFormulaText) {
-    elFormulaText.innerHTML = `Sisa = ${stokAwal} (Awal) + ${masuk} (Masak) - ${keluarJual} (Jual) - ${keluarSampel} (Keluar Lain) = <strong>${sisaAkhir} Pcs</strong>`;
+    elFormulaText.innerHTML = `Balance = ${stokAwal} (Opening) + ${masuk} (Inbound) - ${keluarJual} (Sell-Through) - ${keluarSampel} (Sampling) = <strong>${sisaAkhir} Pcs</strong>`;
   }
   if (elOpnameBadge) {
     const diff = cycleData.selisih !== undefined ? Number(cycleData.selisih) : ((Number(cycleData.totalFisikHitung) || 0) - sisaAkhir);
     if (diff === 0) {
       elOpnameBadge.className = "text-emerald-700 font-bold bg-emerald-100/60 px-2.5 py-0.5 rounded-lg flex items-center gap-1";
-      elOpnameBadge.innerHTML = `<span>✓ Hitungan Akhir: Cocok (0 Selisih)</span>`;
+      elOpnameBadge.innerHTML = `<span>✓ Ledger Reconciled (0 Variance)</span>`;
     } else {
       elOpnameBadge.className = "text-amber-700 font-bold bg-amber-100/60 px-2.5 py-0.5 rounded-lg flex items-center gap-1";
-      elOpnameBadge.innerHTML = `<span>⚠️ Selisih Hitungan: ${diff > 0 ? '+' : ''}${diff} Pcs</span>`;
+      elOpnameBadge.innerHTML = `<span>⚠️ Stock Variance: ${diff > 0 ? '+' : ''}${diff} Pcs</span>`;
     }
   }
 }
@@ -1192,6 +1202,8 @@ async function loginAs(roleOrUser) {
       fetchAndRenderTrustedDevices()
     ]);
     syncOwnerCredentialsForm();
+    updateLiveDates();
+    syncOwnerDateRangeUI();
     setOwnerTab('summary');
     renderOwnerStoreStatus();
     renderOwnerKpiCards();
@@ -1201,12 +1213,6 @@ async function loginAs(roleOrUser) {
     renderOwnerBomCards();
     renderOwnerShiftPill();
 
-    ['today', '7d', 'this_month', 'last_month'].forEach(pr => {
-      const cbtn = document.getElementById('btnC_' + pr);
-      if (cbtn) cbtn.className = pr === currentOwnerPeriod
-        ? "px-2.5 py-1 rounded-lg bg-white text-[#B5212A] shadow-xs transition font-bold"
-        : "px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition font-bold";
-    });
     const lastBtn = document.getElementById('btnC_last_month');
     if (lastBtn) lastBtn.textContent = `Bulan Lalu (${monthLabel(-1, true)})`;
     setTimeout(() => drawChart(), 150);
@@ -3167,9 +3173,9 @@ function setOwnerInventorySubtab(subtab) {
   });
 
   const subTitles = {
-    raw: "Stok Bahan Baku",
-    finished: "Stok Produk Jadi",
-    history: "Riwayat Stok"
+    raw: "Raw Material Inventory",
+    finished: "Finished Goods (SKU)",
+    history: "Stock Ledger & Mutasi"
   };
   const pageTitle = document.getElementById('ownerPageHeaderTitle');
   if (pageTitle && subTitles[currentInventorySubtab]) {
@@ -3188,11 +3194,11 @@ function setOwnerInventorySubtab(subtab) {
 
 function setOwnerTab(tab, skipSubtabSync = false) {
   const titles = {
-    summary: "Ringkasan Hari Ini",
-    batches: "Riwayat Produksi",
-    inventory: "Stok & Gudang",
-    bom: "Resep & Modal (HPP)",
-    accounts: "Kelola Akun & PIN"
+    summary: "Executive Overview",
+    batches: "Audit Log Produksi",
+    inventory: "Inventory & Supply",
+    bom: "Master BOM & COGS (HPP)",
+    accounts: "Access & User Control"
   };
 
   ['summary', 'batches', 'inventory', 'bom', 'accounts'].forEach(t => {
@@ -3228,6 +3234,13 @@ function setOwnerTab(tab, skipSubtabSync = false) {
   if (pageTitle && titles[tab]) {
     pageTitle.innerText = titles[tab];
   }
+
+  const topDateBar = document.getElementById('ownerTopDateBar');
+  if (topDateBar) {
+    const showDateBar = (tab === 'summary' || tab === 'batches');
+    topDateBar.classList.toggle('hidden', !showDateBar);
+  }
+  closeOwnerCalendar();
 
   if (tab === 'summary') {
     renderOwnerStoreStatus();
@@ -3854,8 +3867,14 @@ function closeOwnerMobileSidebar() {
   if (backdrop) backdrop.classList.add('hidden');
 }
 
-// --- Global Period Filtering State (Owner & Finance) ---
-let currentOwnerPeriod = 'today'; // 'today' | '7d' | 'this_month' | 'last_month'
+// --- Global Period & Calendar Date Range Filtering State (Owner Executive) ---
+let currentOwnerPeriod = 'today'; // 'today' | '7d' | 'this_month' | 'last_month' | 'custom'
+let ownerStartDateKey = null; // YYYYMMDD
+let ownerEndDateKey = null;   // YYYYMMDD
+let calViewYear = null;
+let calViewMonth = null; // 0-11
+let calDraftStart = null; // YYYYMMDD
+let calDraftEnd = null;   // YYYYMMDD
 
 function getWibShiftedNow() {
   return new Date(Date.now() + 7 * 60 * 60 * 1000);
@@ -3866,78 +3885,307 @@ function getWibTodayDateKey() {
   return `${w.getUTCFullYear()}${String(w.getUTCMonth() + 1).padStart(2, '0')}${String(w.getUTCDate()).padStart(2, '0')}`;
 }
 
-function getFilteredBatches(period = currentOwnerPeriod) {
+function dateKeyToIso(k) {
+  if (!k || !/^\d{8}$/.test(String(k))) return '';
+  const s = String(k);
+  return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+}
+
+function isoToDateKey(iso) {
+  if (!iso) return null;
+  const digits = String(iso).replace(/[^0-9]/g, '');
+  return /^\d{8}$/.test(digits) ? digits : null;
+}
+
+function formatDateKeyShort(k) {
+  if (!k || !/^\d{8}$/.test(String(k))) return '-';
+  const s = String(k);
+  const d = new Date(Date.UTC(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8))));
+  return d.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function getPeriodDateBounds(period = currentOwnerPeriod) {
   const wNow = getWibShiftedNow();
   const today = getWibTodayDateKey();
-  const thisMonth = today.slice(0, 6);
-  const lastMonthDate = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() - 1, 1));
-  const lastMonth = `${lastMonthDate.getUTCFullYear()}${String(lastMonthDate.getUTCMonth() + 1).padStart(2, '0')}`;
-  const start7Date = new Date(wNow.getTime() - 6 * 24 * 60 * 60 * 1000);
-  const s7 = `${start7Date.getUTCFullYear()}${String(start7Date.getUTCMonth() + 1).padStart(2, '0')}${String(start7Date.getUTCDate()).padStart(2, '0')}`;
+  if (period === 'custom' && (ownerStartDateKey || ownerEndDateKey)) {
+    let from = ownerStartDateKey || ownerEndDateKey || today;
+    let to = ownerEndDateKey || ownerStartDateKey || today;
+    if (from > to) [from, to] = [to, from];
+    return { startKey: from, endKey: to };
+  }
+  if (period === '7d') {
+    const start7Date = new Date(wNow.getTime() - 6 * 24 * 60 * 60 * 1000);
+    const s7 = `${start7Date.getUTCFullYear()}${String(start7Date.getUTCMonth() + 1).padStart(2, '0')}${String(start7Date.getUTCDate()).padStart(2, '0')}`;
+    return { startKey: s7, endKey: today };
+  }
+  if (period === 'this_month') {
+    const first = `${wNow.getUTCFullYear()}${String(wNow.getUTCMonth() + 1).padStart(2, '0')}01`;
+    return { startKey: first, endKey: today };
+  }
+  if (period === 'last_month') {
+    const lmStart = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() - 1, 1));
+    const lmEnd = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth(), 0));
+    return {
+      startKey: `${lmStart.getUTCFullYear()}${String(lmStart.getUTCMonth() + 1).padStart(2, '0')}01`,
+      endKey: `${lmEnd.getUTCFullYear()}${String(lmEnd.getUTCMonth() + 1).padStart(2, '0')}${String(lmEnd.getUTCDate()).padStart(2, '0')}`
+    };
+  }
+  return { startKey: today, endKey: today };
+}
 
+function countDaysInclusive(startKey, endKey) {
+  if (!startKey || !endKey) return 1;
+  const s = new Date(Date.UTC(Number(startKey.slice(0, 4)), Number(startKey.slice(4, 6)) - 1, Number(startKey.slice(6, 8))));
+  const e = new Date(Date.UTC(Number(endKey.slice(0, 4)), Number(endKey.slice(4, 6)) - 1, Number(endKey.slice(6, 8))));
+  return Math.max(1, Math.round(Math.abs(e - s) / (24 * 60 * 60 * 1000)) + 1);
+}
+
+function getPeriodLabelInfo(period = currentOwnerPeriod) {
+  const { startKey, endKey } = getPeriodDateBounds(period);
+  const days = countDaysInclusive(startKey, endKey);
+  if (period === 'custom') {
+    const rangeLabel = startKey === endKey
+      ? formatDateKeyShort(startKey)
+      : `${formatDateKeyShort(startKey)} – ${formatDateKeyShort(endKey)}`;
+    return { titleText: rangeLabel, shortTitle: rangeLabel, days };
+  }
+  if (period === '7d') return { titleText: `7 Hari Terakhir (${formatDateKeyShort(startKey)} – ${formatDateKeyShort(endKey)})`, shortTitle: '7 Hari Terakhir', days };
+  if (period === 'this_month') return { titleText: `${monthLabel(0)} (${formatDateKeyShort(startKey)} – ${formatDateKeyShort(endKey)})`, shortTitle: monthLabel(0), days };
+  if (period === 'last_month') return { titleText: monthLabel(-1), shortTitle: monthLabel(-1), days };
+  return { titleText: `Hari Ini (${getLiveDateShort()})`, shortTitle: 'Hari Ini', days: 1 };
+}
+
+function getFilteredBatches(period = currentOwnerPeriod) {
+  const { startKey, endKey } = getPeriodDateBounds(period);
   return batchesData.filter(b => {
     const k = getBatchDateKey(b);
     if (!k) return false;
-    if (period === '7d') return k >= s7 && k <= today;
-    if (period === 'this_month') return k.startsWith(thisMonth);
-    if (period === 'last_month') return k.startsWith(lastMonth);
-    return k === today;
+    return k >= startKey && k <= endKey;
   });
 }
 
-function setOwnerPeriodFilter(period) {
+function syncOwnerDateRangeUI() {
+  const { startKey, endKey } = getPeriodDateBounds(currentOwnerPeriod);
+  const startInput = document.getElementById('ownerDateStart');
+  const endInput = document.getElementById('ownerDateEnd');
+  if (startInput) startInput.value = dateKeyToIso(startKey);
+  if (endInput) endInput.value = dateKeyToIso(endKey);
+
+  ['today', '7d', 'this_month'].forEach(p => {
+    const cbtn = document.getElementById('btnC_' + p);
+    if (cbtn) {
+      cbtn.className = p === currentOwnerPeriod
+        ? "px-2.5 py-1.5 rounded-lg bg-white text-[#B5212A] shadow-xs transition font-bold whitespace-nowrap"
+        : "px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-[#B5212A] transition font-bold whitespace-nowrap";
+    }
+  });
+
+  const info = getPeriodLabelInfo(currentOwnerPeriod);
+  const filtered = getFilteredBatches(currentOwnerPeriod);
+
+  const pill = document.getElementById('ownerActivePeriodPill');
+  const matchBadge = document.getElementById('ownerPeriodMatchBadge');
+  const tableTitle = document.getElementById('ownerBatchTableTitle');
+  const tableSubtitle = document.getElementById('ownerBatchTableSubtitle');
+  const chartTitle = document.getElementById('chartTrendTitle');
+  const btnExport = document.getElementById('ownerBtnExportCsv');
+
+  if (pill) pill.textContent = info.titleText;
+  if (matchBadge) matchBadge.textContent = `${filtered.length} Batch · ${info.days} Hari`;
+  if (tableTitle) tableTitle.textContent = `Audit Log Produksi — ${info.shortTitle}`;
+  if (tableSubtitle) {
+    tableSubtitle.textContent = `Rekam jejak PIC produksi, konsumsi BOM, sellable output, waste/reject, dan root-cause deviasi (${info.shortTitle}).`;
+  }
+  if (chartTitle) chartTitle.textContent = `Production Yield Performance (%) — ${info.shortTitle}`;
+  if (btnExport) {
+    btnExport.innerHTML = `<span>Export Report CSV (${escHtml(info.shortTitle)})</span> &rarr;`;
+  }
+}
+
+function setOwnerPeriodFilter(period, silent = false) {
   currentOwnerPeriod = period;
+  if (period !== 'custom') {
+    const bounds = getPeriodDateBounds(period);
+    ownerStartDateKey = bounds.startKey;
+    ownerEndDateKey = bounds.endKey;
+  }
 
   const periodSel = document.getElementById('ownerPeriodSelect');
   if (periodSel && periodSel.value !== period) {
     periodSel.value = period;
   }
 
-  ['today', '7d', 'this_month', 'last_month'].forEach(p => {
-    const cbtn = document.getElementById('btnC_' + p);
-    if (cbtn) {
-      cbtn.className = p === period
-        ? "px-2.5 py-1 rounded-lg bg-white text-[#B5212A] shadow-xs transition font-bold"
-        : "px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition font-bold";
-    }
-  });
-
-  const pill = document.getElementById('ownerActivePeriodPill');
-  const tableTitle = document.getElementById('ownerBatchTableTitle');
-  const tableSubtitle = document.getElementById('ownerBatchTableSubtitle');
-  const chartTitle = document.getElementById('chartTrendTitle');
-  const btnExport = document.getElementById('ownerBtnExportCsv');
-
-  let titleText = `Hari Ini (${getLiveDateShort()})`;
-  let shortTitle = "Hari Ini";
-  if (period === '7d') {
-    titleText = "7 Hari Terakhir";
-    shortTitle = "7 Hari";
-  } else if (period === 'this_month') {
-    titleText = monthLabel(0);
-    shortTitle = monthLabel(0);
-  } else if (period === 'last_month') {
-    titleText = monthLabel(-1);
-    shortTitle = monthLabel(-1);
-  }
-
-  if (pill) pill.textContent = titleText;
-  if (tableTitle) tableTitle.textContent = `Riwayat Produksi: ${shortTitle}`;
-  if (tableSubtitle) {
-    tableSubtitle.textContent = `Catatan lengkap waktu masak, staf dapur, hasil bagus, dan jumlah gagal/reject (${shortTitle}).`;
-  }
-  if (chartTitle) chartTitle.textContent = `Grafik Keberhasilan Masak (%) - ${shortTitle}`;
-  if (btnExport) {
-    btnExport.innerHTML = `<span>Download Laporan CSV (${shortTitle})</span> &rarr;`;
-  }
+  syncOwnerDateRangeUI();
 
   const filtered = getFilteredBatches(period);
   renderOwnerKpiCards(filtered);
   renderOwnerBatchTable(filtered);
   drawChart(period);
 
-  showToast("Periode Diperbarui", `Menampilkan data produksi untuk: ${shortTitle}`, "info");
+  if (!silent) {
+    const info = getPeriodLabelInfo(period);
+    showToast("Periode Analitik Diperbarui", `Menampilkan data untuk: ${info.shortTitle} (${filtered.length} batch)`, "info");
+  }
 }
+
+function handleOwnerDateInputChange() {
+  const startVal = document.getElementById('ownerDateStart')?.value;
+  const endVal = document.getElementById('ownerDateEnd')?.value;
+  let fromKey = isoToDateKey(startVal);
+  let toKey = isoToDateKey(endVal);
+  if (!fromKey && !toKey) return;
+  if (!fromKey) fromKey = toKey;
+  if (!toKey) toKey = fromKey;
+  if (fromKey > toKey) {
+    [fromKey, toKey] = [toKey, fromKey];
+  }
+  ownerStartDateKey = fromKey;
+  ownerEndDateKey = toKey;
+  calDraftStart = fromKey;
+  calDraftEnd = toKey;
+  const today = getWibTodayDateKey();
+  currentOwnerPeriod = (fromKey === today && toKey === today) ? 'today' : 'custom';
+  setOwnerPeriodFilter(currentOwnerPeriod);
+  const pop = document.getElementById('ownerCalendarPopover');
+  if (pop && !pop.classList.contains('hidden')) {
+    renderOwnerCalendar();
+  }
+}
+
+function toggleOwnerCalendar() {
+  const pop = document.getElementById('ownerCalendarPopover');
+  if (!pop) return;
+  const willOpen = pop.classList.contains('hidden');
+  if (willOpen) {
+    const bounds = getPeriodDateBounds(currentOwnerPeriod);
+    calDraftStart = bounds.startKey;
+    calDraftEnd = bounds.endKey;
+    const refKey = bounds.endKey || getWibTodayDateKey();
+    calViewYear = Number(refKey.slice(0, 4));
+    calViewMonth = Number(refKey.slice(4, 6)) - 1;
+    renderOwnerCalendar();
+    pop.classList.remove('hidden');
+  } else {
+    pop.classList.add('hidden');
+  }
+}
+
+function closeOwnerCalendar() {
+  document.getElementById('ownerCalendarPopover')?.classList.add('hidden');
+}
+
+function navOwnerCalendarMonth(delta) {
+  if (calViewYear === null || calViewMonth === null) {
+    const w = getWibShiftedNow();
+    calViewYear = w.getUTCFullYear();
+    calViewMonth = w.getUTCMonth();
+  }
+  const next = new Date(Date.UTC(calViewYear, calViewMonth + delta, 1));
+  calViewYear = next.getUTCFullYear();
+  calViewMonth = next.getUTCMonth();
+  renderOwnerCalendar();
+}
+
+function selectCalendarDate(k) {
+  if (!calDraftStart || (calDraftStart && calDraftEnd && calDraftStart !== calDraftEnd)) {
+    calDraftStart = k;
+    calDraftEnd = k;
+  } else if (k < calDraftStart) {
+    calDraftEnd = calDraftStart;
+    calDraftStart = k;
+  } else {
+    calDraftEnd = k;
+  }
+  renderOwnerCalendar();
+}
+
+function applyOwnerCustomDateRange() {
+  if (!calDraftStart) {
+    closeOwnerCalendar();
+    return;
+  }
+  let fromKey = calDraftStart;
+  let toKey = calDraftEnd || calDraftStart;
+  if (fromKey > toKey) [fromKey, toKey] = [toKey, fromKey];
+  ownerStartDateKey = fromKey;
+  ownerEndDateKey = toKey;
+  const today = getWibTodayDateKey();
+  currentOwnerPeriod = (fromKey === today && toKey === today) ? 'today' : 'custom';
+  closeOwnerCalendar();
+  setOwnerPeriodFilter(currentOwnerPeriod);
+}
+
+function renderOwnerCalendar() {
+  const grid = document.getElementById('ownerCalGrid');
+  const label = document.getElementById('ownerCalMonthLabel');
+  const preview = document.getElementById('ownerCalRangePreview');
+  if (!grid || !label) return;
+
+  const wNow = getWibShiftedNow();
+  if (calViewYear === null || calViewMonth === null) {
+    calViewYear = wNow.getUTCFullYear();
+    calViewMonth = wNow.getUTCMonth();
+  }
+
+  const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  label.textContent = `${monthNames[calViewMonth]} ${calViewYear}`;
+
+  const batchDates = new Set(batchesData.map(getBatchDateKey).filter(Boolean));
+  const todayKey = getWibTodayDateKey();
+  const firstDayUtc = new Date(Date.UTC(calViewYear, calViewMonth, 1));
+  const startOffset = (firstDayUtc.getUTCDay() + 6) % 7; // Monday = 0
+  const daysInMonth = new Date(Date.UTC(calViewYear, calViewMonth + 1, 0)).getUTCDate();
+
+  let html = '';
+  for (let i = 0; i < startOffset; i++) {
+    html += `<div></div>`;
+  }
+
+  const rStart = calDraftStart && calDraftEnd ? (calDraftStart <= calDraftEnd ? calDraftStart : calDraftEnd) : calDraftStart;
+  const rEnd = calDraftStart && calDraftEnd ? (calDraftStart <= calDraftEnd ? calDraftEnd : calDraftStart) : calDraftStart;
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const k = `${calViewYear}${String(calViewMonth + 1).padStart(2, '0')}${String(day).padStart(2, '0')}`;
+    const isEdge = k === rStart || k === rEnd;
+    const isInRange = rStart && rEnd && k > rStart && k < rEnd;
+    const isToday = k === todayKey;
+    const hasData = batchDates.has(k);
+
+    const cls = [
+      'cal-day-btn w-full flex items-center justify-center text-slate-700',
+      isEdge ? 'cal-edge' : '',
+      !isEdge && isInRange ? 'cal-in-range' : '',
+      isToday ? 'cal-today' : ''
+    ].filter(Boolean).join(' ');
+
+    const dot = hasData
+      ? `<span class="cal-day-dot ${isEdge ? 'bg-white' : 'bg-emerald-500'}"></span>`
+      : '';
+
+    html += `<button type="button" onclick="selectCalendarDate('${k}')" class="${cls}" title="${formatDateKeyShort(k)}${hasData ? ' (Ada data produksi)' : ''}">${day}${dot}</button>`;
+  }
+
+  grid.innerHTML = html;
+
+  if (preview) {
+    if (!rStart) {
+      preview.textContent = 'Pilih rentang';
+    } else if (!rEnd || rStart === rEnd) {
+      preview.textContent = formatDateKeyShort(rStart);
+    } else {
+      preview.textContent = `${formatDateKeyShort(rStart)} – ${formatDateKeyShort(rEnd)}`;
+    }
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const pop = document.getElementById('ownerCalendarPopover');
+  const toggleBtn = document.getElementById('ownerCalendarToggleBtn');
+  if (!pop || pop.classList.contains('hidden')) return;
+  if (!pop.contains(e.target) && (!toggleBtn || !toggleBtn.contains(e.target))) {
+    closeOwnerCalendar();
+  }
+});
 
 function renderOwnerKpiCards(customBatches = null) {
   const elTotalBatchLabel = document.getElementById('kpiTotalBatchLabel');
@@ -3962,30 +4210,31 @@ function renderOwnerKpiCards(customBatches = null) {
   const deviatedList = batches.filter(b => b.status === 'KUNING' || b.status === 'MERAH' || (b.yield && Number(b.yield) < 90));
   const deviatedCount = deviatedList.length;
 
-  const wNow = getWibShiftedNow();
+  const info = getPeriodLabelInfo(currentOwnerPeriod);
   if (elTotalBatchLabel) {
-    if (currentOwnerPeriod === 'last_month') {
-      const lm = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() - 1, 1));
-      elTotalBatchLabel.textContent = `Total Batch ${monthLabel(-1, true)} ${lm.getUTCFullYear()}`;
+    if (currentOwnerPeriod === 'custom') {
+      elTotalBatchLabel.textContent = `Production Volume (${info.days} Hari)`;
+    } else if (currentOwnerPeriod === 'last_month') {
+      elTotalBatchLabel.textContent = `Production Volume (${monthLabel(-1, true)})`;
     } else if (currentOwnerPeriod === 'this_month') {
-      elTotalBatchLabel.textContent = `Total Batch ${monthLabel(0, true)} ${wNow.getUTCFullYear()}`;
+      elTotalBatchLabel.textContent = `Production Volume (${monthLabel(0, true)})`;
     } else if (currentOwnerPeriod === '7d') {
-      elTotalBatchLabel.textContent = "Total Batch 7 Hari";
+      elTotalBatchLabel.textContent = "Production Volume (7D)";
     } else {
-      elTotalBatchLabel.textContent = "Total Batch Hari Ini";
+      elTotalBatchLabel.textContent = "Production Volume (Today)";
     }
   }
 
   if (elTotalBatchVal) elTotalBatchVal.textContent = `${totalBatches} Batch`;
   if (elTotalBatchSub) {
-    elTotalBatchSub.textContent = totalBatches > 0 ? `${totalBatches} batch selesai dicatat` : 'Belum ada batch di periode ini';
+    elTotalBatchSub.textContent = totalBatches > 0 ? `${totalBatches} batch terealisasi (${info.shortTitle})` : 'Belum ada realisasi pada rentang ini';
   }
 
   if (elTotalOutputVal) elTotalOutputVal.textContent = `${totalActual} Pcs`;
   if (elTotalOutputSub) {
     elTotalOutputSub.textContent = totalReject > 0
-      ? `Total hasil bagus (${totalReject} Pcs gagal/reject)`
-      : "Total hasil bagus periode ini";
+      ? `Finished goods lolos QC (${totalReject} Pcs waste/reject)`
+      : "100% sellable output lolos QC";
   }
 
   if (avgYield === null) {
@@ -3994,20 +4243,20 @@ function renderOwnerKpiCards(customBatches = null) {
       elAvgYieldBadge.textContent = '–';
       elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-slate-50 text-slate-400 flex items-center justify-center font-black text-sm";
     }
-    if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-slate-400 font-bold">Belum ada data</span>`;
+    if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-slate-400 font-bold">No production records</span>`;
   } else {
     if (elAvgYieldVal) elAvgYieldVal.textContent = `${avgYield.toFixed(1)}%`;
     if (elAvgYieldBadge) {
       elAvgYieldBadge.textContent = `${Math.round(avgYield)}%`;
       if (avgYield >= 90) {
         elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black text-sm";
-        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-emerald-600 font-bold">● Bagus (&ge;90%)</span>`;
+        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-emerald-600 font-bold">● Optimal SLA (&ge;90%)</span>`;
       } else if (avgYield >= 80) {
         elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-black text-sm";
-        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-amber-600 font-bold">▲ Perlu Cek (80-89%)</span>`;
+        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-amber-600 font-bold">▲ Watchlist (80–89%)</span>`;
       } else {
         elAvgYieldBadge.className = "w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center font-black text-sm";
-        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-rose-600 font-bold">■ Bermasalah (&lt;80%)</span>`;
+        if (elAvgYieldSub) elAvgYieldSub.innerHTML = `<span class="text-rose-600 font-bold">■ Critical (&lt;80%)</span>`;
       }
     }
   }
@@ -4015,12 +4264,15 @@ function renderOwnerKpiCards(customBatches = null) {
   if (elDeviatedBatchVal) elDeviatedBatchVal.textContent = `${deviatedCount} Batch`;
   if (elDeviatedBatchSub) {
     if (deviatedCount === 0) {
-      elDeviatedBatchSub.textContent = "Semua normal • Tidak ada masalah";
+      elDeviatedBatchSub.textContent = "On-target • Zero SLA breach";
     } else {
       const first = deviatedList[0];
-      elDeviatedBatchSub.textContent = `${first.id || 'BAT'}: ${Number(first.yield || 0).toFixed(1)}% (${cleanReason(first.reason) || 'Perlu cek'})`;
+      elDeviatedBatchSub.textContent = `${first.id || 'BAT'}: ${Number(first.yield || 0).toFixed(1)}% (${cleanReason(first.reason) || 'Review required'})`;
     }
   }
+
+  const matchBadge = document.getElementById('ownerPeriodMatchBadge');
+  if (matchBadge) matchBadge.textContent = `${totalBatches} Batch · ${info.days} Hari`;
 
   renderOwnerAnalytics(batches);
 }
@@ -4099,9 +4351,9 @@ function renderOwnerBatchTable(customBatches = null) {
     tr.innerHTML = `
       <td colspan="11" class="p-8 text-center text-slate-400">
         <div class="flex flex-col items-center justify-center gap-1.5">
-          <span class="text-2xl">🍳</span>
-          <span class="font-bold text-slate-700 text-xs">Belum ada batch yang dimasak pada periode ini.</span>
-          <span class="text-[11px] text-slate-400">Karyawan dapur dapat mulai memasak setelah toko dibuka.</span>
+          <span class="text-2xl">📊</span>
+          <span class="font-bold text-slate-700 text-xs">Tidak ada record produksi pada rentang tanggal ini.</span>
+          <span class="text-[11px] text-slate-400">Pilih rentang tanggal lain pada kalender di atas atau tunggu realisasi batch baru.</span>
         </div>
       </td>
     `;
@@ -4112,11 +4364,11 @@ function renderOwnerBatchTable(customBatches = null) {
   records.forEach(b => {
     let badge = '';
     if (b.status === 'HIJAU') {
-      badge = '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">● Bagus</span>';
+      badge = '<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">● Optimal</span>';
     } else if (b.status === 'KUNING') {
-      badge = '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">▲ Perlu Cek</span>';
+      badge = '<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">▲ Watchlist</span>';
     } else {
-      badge = '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">■ Bermasalah</span>';
+      badge = '<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">■ Critical</span>';
     }
 
     const rejectVal = Number(b.rejectQty) || 0;
@@ -4161,14 +4413,14 @@ function drawChart(period = currentOwnerPeriod) {
   if (!data.length) {
     ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '13px sans-serif';
+    ctx.font = '600 13px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Belum ada data masak di periode ini', width / 2, height / 2);
+    ctx.fillText('Tidak ada data produksi pada rentang tanggal yang dipilih', width / 2, height / 2);
     ctx.textAlign = 'left';
     return;
   }
 
-  const pad = { top: 25, right: 25, bottom: 35, left: 45 };
+  const pad = { top: 28, right: 28, bottom: 36, left: 46 };
   const cWidth = width - pad.left - pad.right;
   const cHeight = height - pad.top - pad.bottom;
 
@@ -4206,7 +4458,11 @@ function drawChart(period = currentOwnerPeriod) {
   ctx.restore();
 
   if (data.length > 1) {
-    ctx.strokeStyle = '#1E4E8C';
+    const grad = ctx.createLinearGradient(0, pad.top, 0, getY(minY));
+    grad.addColorStop(0, 'rgba(30, 78, 140, 0.16)');
+    grad.addColorStop(1, 'rgba(30, 78, 140, 0.01)');
+
+    ctx.strokeStyle = '#0F2C59';
     ctx.lineWidth = 3;
     ctx.beginPath();
     data.forEach((pt, i) => {
@@ -4220,7 +4476,7 @@ function drawChart(period = currentOwnerPeriod) {
     ctx.lineTo(getX(data.length - 1), getY(minY));
     ctx.lineTo(getX(0), getY(minY));
     ctx.closePath();
-    ctx.fillStyle = 'rgba(30, 78, 140, 0.08)';
+    ctx.fillStyle = grad;
     ctx.fill();
   }
 
@@ -4229,21 +4485,36 @@ function drawChart(period = currentOwnerPeriod) {
     const y = getY(pt.yield);
 
     ctx.beginPath();
-    ctx.arc(x, y, 5, 0, Math.PI * 2);
+    ctx.arc(x, y, 5.5, 0, Math.PI * 2);
     ctx.fillStyle = pt.yield >= 90 ? '#10B981' : (pt.yield >= 80 ? '#F59E0B' : '#EF4444');
     ctx.fill();
     ctx.lineWidth = 2;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
+    // Executive value label above data point
+    if (data.length <= 14) {
+      ctx.fillStyle = '#0F2C59';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${pt.yield}%`, x, Math.max(14, y - 10));
+    }
+
     ctx.fillStyle = '#64748b';
+    ctx.font = '11px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(pt.date, x, height - 10);
   });
 }
 
-// --- CSV Export (Filter Aware) ---
+// --- CSV Export (Date Range & Filter Aware) ---
 function exportCSVData() {
+  if (currentOwnerPeriod === 'custom' && ownerStartDateKey && ownerEndDateKey) {
+    const s = encodeURIComponent(dateKeyToIso(ownerStartDateKey));
+    const e = encodeURIComponent(dateKeyToIso(ownerEndDateKey));
+    window.location.href = `/api/reports/export-csv?period=custom&startDate=${s}&endDate=${e}`;
+    return;
+  }
   window.location.href = `/api/reports/export-csv?period=${encodeURIComponent(currentOwnerPeriod)}`;
 }
 
@@ -4282,9 +4553,9 @@ function getCloseDayRecord() {
 }
 
 const RAG_STYLE = {
-  hijau:  { dot: 'bg-emerald-500', text: 'text-emerald-700', soft: 'bg-emerald-50', label: 'Aman' },
-  kuning: { dot: 'bg-amber-500',   text: 'text-amber-700',   soft: 'bg-amber-50',   label: 'Perlu Cek' },
-  merah:  { dot: 'bg-rose-500',    text: 'text-rose-700',    soft: 'bg-rose-50',    label: 'Bermasalah' }
+  hijau:  { dot: 'bg-emerald-500', text: 'text-emerald-700', soft: 'bg-emerald-50', label: 'Optimal' },
+  kuning: { dot: 'bg-amber-500',   text: 'text-amber-700',   soft: 'bg-amber-50',   label: 'Watchlist' },
+  merah:  { dot: 'bg-rose-500',    text: 'text-rose-700',    soft: 'bg-rose-50',    label: 'Critical' }
 };
 
 function worstLevel(levels) {
@@ -4328,7 +4599,9 @@ function monthLabel(offset = 0, short = false) {
 function getChartTrendData(period = currentOwnerPeriod) {
   if (typeof period !== 'string') period = currentOwnerPeriod;
   const batches = getFilteredBatches(period);
-  if (period === 'today') {
+  const { startKey, endKey } = getPeriodDateBounds(period);
+  const isSingleDay = startKey === endKey;
+  if (isSingleDay) {
     return batches.slice()
       .sort((a, b) => String(a.id).localeCompare(String(b.id)))
       .map(b => ({ date: `B-${String(b.id).split('-').pop()}`, yield: Number(b.yield) || 0 }));
@@ -4479,33 +4752,33 @@ function detectOwnerAnomalies(period = currentOwnerPeriod) {
   const batches = getFilteredBatches(period);
   const todayKey = getWibTodayDateKey();
 
-  // A. PRODUKSI: keberhasilan masak & gagal/reject per batch
+  // A. PRODUKSI: yield SLA & waste/reject per batch
   const flaggedBatch = {};
   batches.forEach(b => {
     const y = Number(b.yield) || 0;
     const rej = Number(b.rejectQty) || 0;
     const reason = cleanReason(b.reason);
     const loss = getBatchLoss(b);
-    const rpText = loss.rp ? ` · rugi ≈ ${formatRp(loss.rp)}` : '';
-    const rejText = rej > 0 ? ` · ${rej} pcs gagal` : '';
+    const rpText = loss.rp ? ` · loss ≈ ${formatRp(loss.rp)}` : '';
+    const rejText = rej > 0 ? ` · ${rej} pcs reject` : '';
     let item = null;
     if (y < 80) {
-      item = { level: 'merah', title: `${b.product} berhasil ${y}%`, detail: `${b.id} · ${reason || 'perlu cek'}${rejText}${rpText}` };
+      item = { level: 'merah', title: `${b.product} — Yield Critical ${y}%`, detail: `${b.id} · ${reason || 'evaluasi QC'}${rejText}${rpText}` };
     } else if (y < 90 || rej > 0) {
-      item = { level: 'kuning', title: `${b.product} berhasil ${y}%`, detail: `${b.id} · ${reason || 'perlu cek'}${rejText}${rpText}` };
+      item = { level: 'kuning', title: `${b.product} — Yield Watchlist ${y}%`, detail: `${b.id} · ${reason || 'evaluasi QC'}${rejText}${rpText}` };
     } else if (y > 105) {
-      item = { level: 'kuning', title: `${b.product} hasil berlebih ${y}%`, detail: `${b.id} · melebihi target, cek timbangan` };
+      item = { level: 'kuning', title: `${b.product} — Over-Yield ${y}%`, detail: `${b.id} · melebihi standar BOM, verifikasi kalibrasi gramasi` };
     }
     if (item) {
       item.key = `batch:${b.id}`;
       item.area = 'Produksi';
-      item.action = { label: 'Lihat batch', id: 'batches' };
+      item.action = { label: 'Audit batch', id: 'batches' };
       flaggedBatch[b.id] = item;
       list.push(item);
     }
   });
 
-  // B. PRODUKSI: outlier statistik
+  // B. PRODUKSI: statistical outlier
   if (batches.length >= 4) {
     const ys = batches.map(b => Number(b.yield) || 0);
     const mean = ys.reduce((a, v) => a + v, 0) / ys.length;
@@ -4515,45 +4788,45 @@ function detectOwnerAnomalies(period = currentOwnerPeriod) {
         const z = ((Number(b.yield) || 0) - mean) / sd;
         if (Math.abs(z) >= 2) {
           if (flaggedBatch[b.id]) {
-            flaggedBatch[b.id].detail += ' · di luar pola';
+            flaggedBatch[b.id].detail += ' · outlier statistik';
           } else {
-            list.push({ key: `outlier:${b.id}`, level: 'kuning', area: 'Produksi', title: `${b.product} tidak biasa`, detail: `${b.id} · berhasil ${b.yield}% vs rata-rata ${mean.toFixed(1)}%`, action: { label: 'Lihat batch', id: 'batches' } });
+            list.push({ key: `outlier:${b.id}`, level: 'kuning', area: 'Produksi', title: `${b.product} — Anomali Deviasi Yield`, detail: `${b.id} · yield ${b.yield}% vs rata-rata ${mean.toFixed(1)}%`, action: { label: 'Audit batch', id: 'batches' } });
           }
         }
       });
     }
   }
 
-  // C. PRODUKSI: masalah yang terulang
+  // C. PRODUKSI: recurring root cause
   const reasonCount = {};
   batches.forEach(b => {
     const r = cleanReason(b.reason);
     if (r && !/^normal/i.test(r)) reasonCount[r] = (reasonCount[r] || 0) + 1;
   });
   Object.entries(reasonCount).forEach(([r, n]) => {
-    if (n >= 2) list.push({ key: `reason:${r}:${n}`, level: 'kuning', area: 'Produksi', title: `"${r}" terulang ${n}x`, detail: 'Masalah sama terulang, perlu evaluasi dapur' });
+    if (n >= 2) list.push({ key: `reason:${r}:${n}`, level: 'kuning', area: 'Produksi', title: `Recurring Issue: "${r}" (${n}x)`, detail: 'Faktor deviasi berulang — perlu evaluasi SOP & vendor bahan' });
   });
 
-  // D. PRODUKSI: tren turun 3x berturut-turut
+  // D. PRODUKSI: downward yield trend 3x consecutive
   const trend = getChartTrendData(period);
   if (trend.length >= 3) {
     const [a, b, c] = trend.slice(-3).map(p => p.yield);
     if (a > b && b > c && c < 90) {
-      list.push({ key: `trend:${trend[trend.length - 1].date}`, level: 'kuning', area: 'Produksi', title: 'Hasil masak turun 3x berturut-turut', detail: `${a}% → ${b}% → ${c}%` });
+      list.push({ key: `trend:${trend[trend.length - 1].date}`, level: 'kuning', area: 'Produksi', title: 'Penurunan Tren Yield 3x Berturut-turut', detail: `${a}% → ${b}% → ${c}% (di bawah SLA 90%)` });
     }
   }
 
-  // E. ARUS STOK HARI INI
+  // E. CLOSED-LOOP LEDGER HARIAN
   if (cycleData && cycleData.masukProduksi !== undefined) {
     const todayOutput = batchesData.filter(b => getBatchDateKey(b) === todayKey).reduce((s, b) => s + (Number(b.actual) || 0), 0);
     const diffProd = todayOutput - (Number(cycleData.masukProduksi) || 0);
     if (diffProd !== 0 && todayOutput > 0) {
-      list.push({ key: `neraca:${todayKey}:${diffProd}`, level: 'merah', area: 'Stok', title: 'Hasil masak belum masuk hitungan', detail: `Masak hari ini ${todayOutput} pcs, tercatat ${cycleData.masukProduksi} pcs`, action: { label: 'Cek stok', id: 'inv_history' } });
+      list.push({ key: `neraca:${todayKey}:${diffProd}`, level: 'merah', area: 'Stok', title: 'Selisih Sinkronisasi Ledger Produksi', detail: `Realisasi produksi hari ini ${todayOutput} pcs, tercatat di ledger ${cycleData.masukProduksi} pcs`, action: { label: 'Cek ledger', id: 'inv_history' } });
     }
 
     const expected = (cycleData.stokAwal || 0) + (cycleData.masukProduksi || 0) - (cycleData.keluarPenjualanRandu || 0) - (cycleData.keluarSampel || 0);
     if (cycleData.sisaAkhirBuku !== undefined && expected !== cycleData.sisaAkhirBuku) {
-      list.push({ key: `rumus:${todayKey}`, level: 'merah', area: 'Stok', title: 'Hitungan stok tidak cocok', detail: `Hitungan ${expected} pcs, tercatat ${cycleData.sisaAkhirBuku} pcs` });
+      list.push({ key: `rumus:${todayKey}`, level: 'merah', area: 'Stok', title: 'Inkonsistensi Saldo Pembukuan Stok', detail: `Kalkulasi ledger ${expected} pcs, saldo tercatat ${cycleData.sisaAkhirBuku} pcs` });
     }
 
     const rows = Array.isArray(cycleData.productsBreakdown) ? cycleData.productsBreakdown : [];
@@ -4562,9 +4835,9 @@ function detectOwnerAnomalies(period = currentOwnerPeriod) {
       list.push({
         key: `minus:${todayKey}:${negatives.map(p => p.key + p.sisaAkhir).join(',')}`,
         level: 'merah', area: 'Stok',
-        title: `Stok minus di ${negatives.length} menu`,
-        detail: negatives.map(p => `${p.name} ${p.sisaAkhir}`).join(' · '),
-        action: { label: 'Cek stok', id: 'inv_history' }
+        title: `Negative Book Stock pada ${negatives.length} SKU`,
+        detail: negatives.map(p => `${p.name} (${p.sisaAkhir} pcs)`).join(' · '),
+        action: { label: 'Audit ledger', id: 'inv_history' }
       });
     }
 
@@ -4574,36 +4847,36 @@ function detectOwnerAnomalies(period = currentOwnerPeriod) {
     const locKedai = sumLoc(locs.kedai_outlet?.items);
     const fisik = Number(cycleData.totalFisikHitung ?? ((cycleData.sisaFisikKedai || 0) + (cycleData.sisaFisikFreezer || 0)));
     if ((locFreezer || locKedai) && closeRecExistsAndClosed() && locFreezer + locKedai !== fisik) {
-      list.push({ key: `lokasi:${todayKey}:${locFreezer + locKedai}:${fisik}`, level: 'kuning', area: 'Stok', title: 'Stok gudang ≠ hitungan tutup toko', detail: `Total lokasi ${locFreezer + locKedai} pcs, hitung fisik ${fisik} pcs`, action: { label: 'Cek stok', id: 'inv_finished' } });
+      list.push({ key: `lokasi:${todayKey}:${locFreezer + locKedai}:${fisik}`, level: 'kuning', area: 'Stok', title: 'Discrepancy Gudang vs Opname Closing', detail: `Total multi-lokasi ${locFreezer + locKedai} pcs vs physical count ${fisik} pcs`, action: { label: 'Cek SKU', id: 'inv_finished' } });
     }
 
     const closeRec = getCloseDayRecord();
     const selisih = (!storeStatusData.isStoreOpened && closeRec) ? Number(closeRec.difference) || 0 : 0;
     if (selisih !== 0) {
-      list.push({ key: `opname:${todayKey}:${selisih}`, level: Math.abs(selisih) > 5 ? 'merah' : 'kuning', area: 'Stok', title: `Selisih hitung tutup toko ${selisih > 0 ? '+' : ''}${selisih} pcs`, detail: 'Hitung fisik tidak sama dengan catatan stok' });
+      list.push({ key: `opname:${todayKey}:${selisih}`, level: Math.abs(selisih) > 5 ? 'merah' : 'kuning', area: 'Stok', title: `Stock Opname Variance ${selisih > 0 ? '+' : ''}${selisih} pcs`, detail: 'Physical count saat closing tidak cocok dengan Ending Book Stock' });
     }
 
     const jual = Number(cycleData.keluarPenjualanRandu) || 0;
     const sampel = Number(cycleData.keluarSampel) || 0;
     if (jual > 0 && sampel / jual > 0.05) {
-      list.push({ key: `sampel:${todayKey}`, level: 'kuning', area: 'Penjualan', title: `Sampel ${((sampel / jual) * 100).toFixed(1)}% dari penjualan`, detail: `${sampel} pcs sampel vs ${jual} pcs terjual (batas 5%)` });
+      list.push({ key: `sampel:${todayKey}`, level: 'kuning', area: 'Penjualan', title: `Rasio Sampling ${((sampel / jual) * 100).toFixed(1)}% dari Sell-Through`, detail: `${sampel} pcs promo/sampel vs ${jual} pcs terjual (melebihi budget 5%)` });
     }
     if ((Number(cycleData.masukProduksi) || 0) > 0 && jual === 0) {
-      list.push({ key: `randu:${todayKey}`, level: 'kuning', area: 'Penjualan', title: 'Penjualan kasir belum di-upload', detail: 'Sudah ada masakan hari ini, upload CSV kasir jika sudah tutup', action: { label: 'Upload CSV', id: 'import_randu' } });
+      list.push({ key: `randu:${todayKey}`, level: 'kuning', area: 'Penjualan', title: 'Sync Sales Randu POS Tertunda', detail: 'Produksi harian tercatat, unggah CSV POS Randu untuk rekonsiliasi sell-through', action: { label: 'Sync CSV', id: 'import_randu' } });
     }
   }
 
-  // F. STOK KEDAI (hanya muncul bila pernah ada isi/produksi agar 0 awal tidak mengganggu, atau bila <= 15 dan ada total produksi/stok freezer)
+  // F. RISIKO OUT-OF-STOCK OUTLET
   const locs = locationsData || {};
   (locs.kedai_outlet?.items || []).forEach(i => {
     const kQty = Number(i.qty) || 0;
     const fQty = matchLocationQty(locs.freezer_produk_jadi?.items, null, i.name) || 0;
     if (kQty <= 15 && (kQty > 0 || fQty > 0)) {
-      list.push({ key: `kedai:${i.name}:${kQty}`, level: kQty <= 5 ? 'merah' : 'kuning', area: 'Stok', title: `${i.name} sisa ${kQty} pcs`, detail: 'Stok di kedai menipis (≤15 pcs)', action: { label: 'Pindah stok', id: 'transfer' } });
+      list.push({ key: `kedai:${i.name}:${kQty}`, level: kQty <= 5 ? 'merah' : 'kuning', area: 'Stok', title: `Out-of-Stock Risk: ${i.name} (${kQty} pcs)`, detail: 'Display outlet di bawah safety threshold (≤15 pcs) — segera replenish', action: { label: 'Replenish', id: 'transfer' } });
     }
   });
 
-  // G. BAHAN BAKU
+  // G. RAW MATERIAL LOW STOCK ALERT (tanpa istilah 0x masak)
   const totalMaterialsAll = [...(locs.freezer_dapur?.items || []), ...(locs.gudang_kering?.items || [])];
   const anyMaterialStarted = totalMaterialsAll.some(i => Number(i.qty) > 0) || (batches.length > 0);
   if (anyMaterialStarted) {
@@ -4611,15 +4884,14 @@ function detectOwnerAnomalies(period = currentOwnerPeriod) {
       const need = getMaterialNeedPerBatch(i.name);
       if (!need) return;
       const qty = Number(i.qty) || 0;
-      const batchesLeft = qty / need;
-      if (batchesLeft < 2) {
+      if (qty < need * 2) {
         list.push({
           key: `bahan:${i.name}:${qty}`,
-          level: batchesLeft < 1 ? 'merah' : 'kuning',
+          level: qty < need ? 'merah' : 'kuning',
           area: 'Bahan',
-          title: `${i.name} ${qty} ${i.unit || ''}`.trim(),
-          detail: qty <= 0 ? 'Habis, perlu belanja bahan' : batchesLeft < 1 ? 'Tidak cukup untuk 1 kali masak' : `Hanya cukup ±${Math.floor(batchesLeft)} kali masak`,
-          action: { label: 'Catat beli', id: 'restock' }
+          title: `Low Raw Material: ${i.name} (${qty} ${i.unit || ''})`.trim(),
+          detail: qty <= 0 ? 'Stockout — jadwalkan purchase order ke vendor segera' : 'Persediaan berada di bawah reorder point (ROP)',
+          action: { label: 'Restock', id: 'restock' }
         });
       }
     });
@@ -4662,18 +4934,18 @@ function renderOwnerAnomalies() {
   if (badge) {
     if (!open.length) {
       badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
-      badge.textContent = '✓ Semua aman';
+      badge.textContent = '✓ All Clear';
     } else {
       const st = RAG_STYLE[nMerah ? 'merah' : 'kuning'];
       badge.className = `text-[11px] font-bold px-2.5 py-0.5 rounded-full ${st.soft} ${st.text} border ${nMerah ? 'border-rose-200' : 'border-amber-200'}`;
-      badge.textContent = [nMerah ? `${nMerah} Bermasalah` : '', nKuning ? `${nKuning} Perlu Cek` : ''].filter(Boolean).join(' • ');
+      badge.textContent = [nMerah ? `${nMerah} Critical` : '', nKuning ? `${nKuning} Watchlist` : ''].filter(Boolean).join(' • ');
     }
   }
 
   const history = Object.values(AnomalyActionStore.load()).sort((a, b) => (b.at || '').localeCompare(a.at || ''));
   document.querySelectorAll('#anomalyFilterBtns button').forEach(btn => {
     const f = btn.dataset.f;
-    if (f === 'riwayat') btn.textContent = history.length ? `Riwayat (${history.length})` : 'Riwayat';
+    if (f === 'riwayat') btn.textContent = history.length ? `Resolved (${history.length})` : 'Resolved';
     btn.className = f === currentAnomalyFilter
       ? 'px-2.5 py-1 rounded-lg bg-white text-[#0F2C59] shadow-xs transition font-bold'
       : 'px-2.5 py-1 rounded-lg text-slate-500 hover:text-slate-800 transition font-bold';
@@ -4829,7 +5101,7 @@ function renderOwnerPareto(batches) {
   }
 
   if (!rows.length) {
-    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Tidak ada produk gagal atau susut di periode ini.</div>`;
+    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Zero yield loss / reject pada periode yang dipilih.</div>`;
     return;
   }
   let cum = 0;
@@ -4861,6 +5133,9 @@ function getPeriodLoss(batches) {
 }
 
 function getPeriodShortLabel() {
+  if (currentOwnerPeriod === 'custom') {
+    return getPeriodLabelInfo('custom').shortTitle;
+  }
   return { today: 'hari ini', '7d': '7 hari terakhir', this_month: 'bulan ini', last_month: 'bulan lalu' }[currentOwnerPeriod] || 'periode ini';
 }
 
@@ -4873,20 +5148,20 @@ function renderOwnerVerdict(all, batches) {
   const nHandled = all.length - open.length;
   const loss = getPeriodLoss(batches);
 
-  let headline = 'Semua operasional aman';
+  let headline = 'Operational & Commercial Performance On-Track';
   let tone = { box: 'bg-emerald-50 border-emerald-200', icon: 'bg-emerald-500', btn: 'bg-emerald-600 hover:bg-emerald-700' };
   if (nMerah) {
-    headline = `${nMerah} masalah serius perlu segera dicek`;
+    headline = `${nMerah} Critical Alert Memerlukan Eskalasi Segera`;
     tone = { box: 'bg-rose-50 border-rose-200', icon: 'bg-rose-600', btn: 'bg-rose-600 hover:bg-rose-700' };
   } else if (nKuning) {
-    headline = `${nKuning} hal perlu diperhatikan`;
+    headline = `${nKuning} Indikator Watchlist Perlu Tinjauan`;
     tone = { box: 'bg-amber-50 border-amber-200', icon: 'bg-amber-500', btn: 'bg-amber-600 hover:bg-amber-700' };
   }
 
   const sub = [];
-  if (nMerah && nKuning) sub.push(`+ ${nKuning} perlu cek`);
-  if (nHandled) sub.push(`${nHandled} sudah ditindak`);
-  sub.push(loss.rp ? `perkiraan rugi bahan ${getPeriodShortLabel()} ≈ ${formatRp(loss.rp)}` : `tidak ada kerugian bahan ${getPeriodShortLabel()}`);
+  if (nMerah && nKuning) sub.push(`+ ${nKuning} watchlist`);
+  if (nHandled) sub.push(`${nHandled} resolved`);
+  sub.push(loss.rp ? `estimasi yield loss (${getPeriodShortLabel()}) ≈ ${formatRp(loss.rp)}` : `zero yield loss pada ${getPeriodShortLabel()}`);
 
   el.className = `rounded-3xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${tone.box}`;
   el.innerHTML = `
@@ -4897,7 +5172,7 @@ function renderOwnerVerdict(all, batches) {
         <div class="text-xs text-slate-600 mt-0.5">${escHtml(sub.join(' · '))}</div>
       </div>
     </div>
-    ${open.length ? `<button onclick="document.getElementById('ownerAnomalyPanel').scrollIntoView({behavior:'smooth', block:'start'})" class="text-xs font-bold px-4 py-2.5 rounded-xl text-white ${tone.btn} transition shrink-0 self-start sm:self-auto">Lihat &amp; tindak →</button>` : ''}
+    ${open.length ? `<button onclick="document.getElementById('ownerAnomalyPanel').scrollIntoView({behavior:'smooth', block:'start'})" class="text-xs font-bold px-4 py-2.5 rounded-xl text-white ${tone.btn} transition shrink-0 self-start sm:self-auto">Review Action Center →</button>` : ''}
   `;
 }
 
@@ -4933,28 +5208,19 @@ function renderOwnerControlCards(all, batches) {
   const loss = getPeriodLoss(batches);
   const lossLevel = batches.some(b => (Number(b.yield) || 0) < 80) ? 'merah' : loss.rp > 0 ? 'kuning' : 'hijau';
 
-  const cover = getMaterialCover();
-  const worst = cover[0];
-  const nOk = cover.filter(m => m.batches >= 2).length;
-
   const jual = Number(cycleData.keluarPenjualanRandu) || 0;
   const sampel = Number(cycleData.keluarSampel) || 0;
 
   const cards = [
     {
-      label: `Rugi Produk Gagal`, icon: '💸', level: lossLevel,
+      label: 'Kerugian Produksi (Yield Loss COGS)', icon: '💸', level: lossLevel,
       value: loss.rp ? formatRp(loss.rp) : 'Rp0',
-      sub: loss.pcs ? `${loss.pcs} pcs gagal/susut · ${loss.n} batch` : `Tidak ada susut ${getPeriodShortLabel()}`
+      sub: loss.pcs ? `${loss.pcs} pcs waste/deviasi · ${loss.n} batch (${getPeriodShortLabel()})` : `Zero yield loss pada ${getPeriodShortLabel()}`
     },
     {
-      label: 'Ketahanan Bahan Baku', icon: '🌾', level: areaLevel('Bahan'),
-      value: worst ? `${formatBatchCount(worst.batches)}x Masak` : '–',
-      sub: worst ? `Paling sedikit: ${worst.name} (${nOk}/${cover.length} aman)` : 'Data bahan belum ada'
-    },
-    {
-      label: 'Terjual & Keluar Lain', icon: '🧾', level: areaLevel('Penjualan'),
+      label: 'Commercial Sell-Through & Promo', icon: '🧾', level: areaLevel('Penjualan'),
       value: `${jual} Pcs`,
-      sub: `Terjual hari ini · keluar lain ${sampel} pcs`
+      sub: `Realisasi POS hari ini · alokasi promo/sampel ${sampel} pcs`
     }
   ];
 
@@ -4963,7 +5229,7 @@ function renderOwnerControlCards(all, batches) {
     return `
       <div class="bg-white p-4 rounded-3xl border border-slate-200 shadow-sm flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">${escHtml(c.label)}</span>
             <span class="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${st.soft} ${st.text}"><span class="w-1.5 h-1.5 rounded-full ${st.dot}"></span>${st.label}</span>
           </div>
@@ -4971,31 +5237,6 @@ function renderOwnerControlCards(all, batches) {
           <div class="text-xs text-slate-500 mt-1">${escHtml(c.sub)}</div>
         </div>
         <div class="w-10 h-10 rounded-2xl ${st.soft} flex items-center justify-center font-bold shrink-0">${c.icon}</div>
-      </div>`;
-  }).join('');
-}
-
-function renderOwnerMaterialCover() {
-  const el = document.getElementById('ownerMaterialCoverList');
-  if (!el) return;
-  const cover = getMaterialCover();
-  if (!cover.length) {
-    el.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Belum ada data bahan baku.</div>`;
-    return;
-  }
-  el.innerHTML = cover.map(m => {
-    const st = RAG_STYLE[coverLevel(m.batches)];
-    const width = Math.max(m.batches > 0 ? 3 : 0, Math.min(100, (m.batches / 6) * 100));
-    return `
-      <div>
-        <div class="flex items-baseline justify-between gap-2 text-xs">
-          <span class="font-semibold text-slate-700 truncate">${escHtml(m.name)}</span>
-          <span class="font-black ${st.text} shrink-0">${formatBatchCount(m.batches)}x masak</span>
-        </div>
-        <div class="h-2 rounded-full bg-slate-100 mt-1 overflow-hidden">
-          <div class="h-full rounded-full ${st.dot}" style="width:${width.toFixed(1)}%"></div>
-        </div>
-        <div class="text-[10px] text-slate-400 mt-0.5">Sisa ${m.qty.toLocaleString('id-ID')} ${escHtml(m.unit)} · butuh ${m.need.toLocaleString('id-ID')} ${escHtml(m.unit)} per resep</div>
       </div>`;
   }).join('');
 }
@@ -5085,13 +5326,13 @@ function renderOwnerInsights(batches) {
       const below = trend.filter(t => t.yield < 90).length;
       const last3 = ys.slice(-3);
       if (last3.length === 3 && last3[0] > last3[1] && last3[1] > last3[2] && last3[2] < 90) {
-        text = `Hasil masak turun 3 kali berturut-turut: ${last3.map(v => v + '%').join(' → ')}. Cek catatan masalah di atas.`;
+        text = `Negative Momentum: Yield rate turun 3 titik berturut-turut (${last3.map(v => v + '%').join(' → ')}). Tinjau root-cause pada Action Center.`;
         cls = 'bg-amber-50 text-amber-800';
       } else if (below) {
-        text = `${below} dari ${trend.length} titik di bawah batas bagus 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
+        text = `Performance Watch: ${below} dari ${trend.length} titik berada di bawah SLA 90%. Rata-rata periode: ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
         cls = 'bg-amber-50 text-amber-800';
       } else {
-        text = `Semua masakan bagus di atas 90%. Rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
+        text = `SLA Achieved: Seluruh realisasi produksi melampaui benchmark 90% dengan rata-rata ${(ys.reduce((a, v) => a + v, 0) / ys.length).toFixed(1)}%.`;
         cls = 'bg-emerald-50 text-emerald-800';
       }
     }
@@ -5117,8 +5358,8 @@ function renderOwnerInsights(batches) {
       let cum = 0, n = 0;
       for (const [, v] of sorted) { cum += v; n += 1; if (cum / total >= 0.7) break; }
       parEl.textContent = n === 1
-        ? `Prioritas: atasi "${sorted[0][0]}" — menyumbang ${Math.round((sorted[0][1] / total) * 100)}% kerugian.`
-        : `Prioritas: atasi ${n} penyebab terbesar — menyumbang ${Math.round((cum / total) * 100)}% kerugian.`;
+        ? `Executive Priority: Mitigasi "${sorted[0][0]}" — berkontribusi ${Math.round((sorted[0][1] / total) * 100)}% terhadap total COGS loss.`
+        : `Executive Priority: Mitigasi ${n} faktor dominan — berkontribusi ${Math.round((cum / total) * 100)}% terhadap total COGS loss.`;
       parEl.classList.remove('hidden');
     }
   }
@@ -5131,7 +5372,6 @@ function renderOwnerAnalytics(batches = null) {
   renderOwnerControlCards(all, list);
   renderOwnerAnomalies();
   renderOwnerPareto(list);
-  renderOwnerMaterialCover();
   renderOwnerProductTable(list);
   renderOwnerInsights(list);
 }
@@ -5148,7 +5388,7 @@ function renderOwnerShiftPill() {
   pill.className = opened
     ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1.5'
     : 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 flex items-center gap-1.5';
-  pill.innerHTML = `<span class="w-2 h-2 rounded-full ${opened ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span><span>${opened ? 'Shift Aktif' : 'Shift Tutup'}</span>`;
+  pill.innerHTML = `<span class="w-2 h-2 rounded-full ${opened ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}"></span><span>${opened ? 'Shift Aktif' : 'Shift Ditutup'}</span>`;
 }
 
 async function refreshOwnerData() {
@@ -5167,13 +5407,14 @@ async function refreshOwnerData() {
     renderOwnerStoreStatus();
     renderOwnerShiftPill();
     updateCycleDOM();
+    syncOwnerDateRangeUI();
     renderOwnerKpiCards();
     renderOwnerBatchTable();
     renderOwnerInventoryTable();
     renderMultiLocationCards();
     renderFinishedBatchStock();
     drawChart(currentOwnerPeriod);
-    if (ind) ind.textContent = `Diperbarui ${new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+    if (ind) ind.textContent = `Synced ${new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
   } catch (err) {
     if (ind) ind.textContent = 'Gagal memperbarui, mencoba lagi…';
   } finally {
@@ -5267,6 +5508,12 @@ window.getEditedIngredients = getEditedIngredients;
 window.updateLiveDates = updateLiveDates;
 window.setOwnerPeriodFilter = setOwnerPeriodFilter;
 window.getFilteredBatches = getFilteredBatches;
+window.handleOwnerDateInputChange = handleOwnerDateInputChange;
+window.toggleOwnerCalendar = toggleOwnerCalendar;
+window.closeOwnerCalendar = closeOwnerCalendar;
+window.navOwnerCalendarMonth = navOwnerCalendarMonth;
+window.selectCalendarDate = selectCalendarDate;
+window.applyOwnerCustomDateRange = applyOwnerCustomDateRange;
 window.openRestockModal = openRestockModal;
 window.openRestockModalFor = openRestockModalFor;
 window.closeRestockModal = closeRestockModal;

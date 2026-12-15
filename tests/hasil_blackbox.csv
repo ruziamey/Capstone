@@ -1,0 +1,20 @@
+ID;Kebutuhan;Skenario;Status;Keterangan
+BB-01;F-01;Login karyawan dengan PIN benar;LULUS;Halaman Dapur tampil
+BB-02;F-01;Login owner dengan PIN benar;LULUS;Dashboard owner tampil
+BB-03;F-01;Login owner dengan PIN salah ditolak;LULUS;Pesan: "PIN tidak sesuai untuk peran Owner. Gunakan PIN 8888."
+BB-04;F-01;Login dengan PIN kosong ditolak;LULUS;Pesan: "Silakan masukkan 4 digit PIN."
+BB-05;F-02, F-12;Buka toko + dashboard owner ikut berubah;LULUS;Owner berubah ke 'Shift Aktif' dalam 10 detik
+BB-06;F-02, F-12;Tutup toko + dashboard owner ikut berubah;LULUS;Laporan tutup toko tersimpan, owner berubah dalam 9 detik
+BB-07;F-03;Produksi batch: takaran otomatis & yield;LULUS;Takaran muncul, yield 85.0% (Kuning - Peringatan)
+BB-08;F-04;Alokasi hasil ke freezer & kedai;LULUS;Freezer +60, kedai +25, batch yield 85% tercatat
+BB-09;F-05;Catat bahan masuk tapioka 10 kg;LULUS;Tapioka 0 -> 10 kg
+BB-10;F-05;Transfer 20 pcs Batagor freezer ke kedai;GAGAL;Freezer -20, tetapi kedai tetap 160 (seharusnya 180)
+BB-11;F-06;Catat sampel 5 pcs;LULUS;Sampel +5, sisa akhir 630 -> 625
+BB-12;F-07;Import CSV penjualan Randu;LULUS;50 pcs terjual masuk neraca
+BB-13;F-08;Neraca: awal + produksi - jual - sampel = sisa;LULUS;545 + 85 - 50 - 5 = 575
+BB-14;F-09;Filter periode Bulan Lalu;LULUS;8 batch, semuanya bulan 10/2026
+BB-15;F-10;Panel Deteksi Anomali tampil;LULUS;11 anomali terbuka
+BB-16;F-10;Tandai anomali sudah ditindak;LULUS;Anomali terbuka 11 -> 10, catatan ada di Riwayat
+BB-17;F-11;Kerugian produksi & penyebab terbesar;LULUS;Kerugian Rp439rb, penyebab teratas: 1. Tahu Pecah dari Pabrik
+BB-18;F-13;Tambah menu baru & hitung HPP;LULUS;Menu tersimpan, HPP Rp 7.520 / pcs
+BB-19;F-14;Unduh CSV data batch;LULUS;Laporan_Batch_Jeol_Oktober_2026.csv (8 baris batch)

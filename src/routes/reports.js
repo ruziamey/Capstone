@@ -10,10 +10,14 @@ reportsRouter.use("*", requireAuth(["owner"]));
 reportsRouter.get("/yield-trend", async (c) => {
   await store.load(c.env);
   const period = c.req.query("period") || "today";
-  const history = store.getYieldTrendByPeriod(period);
+  const startDate = c.req.query("startDate");
+  const endDate = c.req.query("endDate");
+  const history = store.getYieldTrendByPeriod(period, startDate, endDate);
   return c.json({
     success: true,
-    period,
+    period: (startDate || endDate) ? "custom" : period,
+    startDate: startDate || null,
+    endDate: endDate || null,
     history
   });
 });
@@ -21,7 +25,9 @@ reportsRouter.get("/yield-trend", async (c) => {
 reportsRouter.get("/export-csv", async (c) => {
   await store.load(c.env);
   const period = c.req.query("period") || "today";
-  const { csv, filename } = store.getAuditCSV(period);
+  const startDate = c.req.query("startDate");
+  const endDate = c.req.query("endDate");
+  const { csv, filename } = store.getAuditCSV(period, startDate, endDate);
   c.header("Content-Type", "text/csv; charset=utf-8");
   c.header("Content-Disposition", `attachment; filename="${filename}"`);
   return c.body(csv);

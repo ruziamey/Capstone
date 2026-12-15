@@ -77,16 +77,22 @@ productionRouter.post("/close-store", async (c) => {
   }
 });
 
-// List batches (period query: today, 7d, this_month, last_month)
+// List batches (period query: today, 7d, this_month, last_month, or startDate & endDate)
 productionRouter.get("/batches", async (c) => {
   await store.load(c.env);
   const period = c.req.query("period");
-  const rawList = period ? store.getBatchesByPeriod(period) : store.batches;
+  const startDate = c.req.query("startDate");
+  const endDate = c.req.query("endDate");
+  const rawList = (period || startDate || endDate)
+    ? store.getBatchesByPeriod(period || "custom", startDate, endDate)
+    : store.batches;
   const list = rawList.map((b) => store.enrichBatchWithExpiry(b));
   return c.json({
     success: true,
     totalBatches: list.length,
-    period: period || "all",
+    period: (startDate || endDate) ? "custom" : (period || "all"),
+    startDate: startDate || null,
+    endDate: endDate || null,
     batches: list
   });
 });
