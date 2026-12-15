@@ -9,8 +9,8 @@
   <link rel="apple-touch-icon" href="./img/jeol-logo.png?v=20261202hd">
   <!-- Local self-contained Tailwind styling for 100% offline & fast rendering -->
   <script src="./vendor/tailwind.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261202p2">
-  <script src="./js/app.js?v=20261207p4"></script>
+  <link rel="stylesheet" href="./css/style.css?v=20261211p2">
+  <script src="./js/app.js?v=20261211p2"></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col">
 
@@ -583,7 +583,7 @@
               <img src="./img/jeol-logo.png?v=20261202hd" alt="Logo Jeol Food" class="w-11 h-11 rounded-full object-cover shadow-md ring-2 ring-rose-100 bg-[#b5212a]">
               <div>
                 <h1 class="font-black text-[#0F2C59] text-sm tracking-tight leading-tight">JEOL FOOD</h1>
-                <p class="text-[10px] text-[#B5212A] font-bold">Smart Stock Control</p>
+                <p class="text-[10px] text-[#B5212A] font-bold">Executive Analytics Suite</p>
               </div>
             </div>
             <button onclick="closeOwnerMobileSidebar()" class="md:hidden text-slate-400 hover:text-slate-600 p-1.5 rounded-lg" aria-label="Tutup Menu">
@@ -595,29 +595,29 @@
           <div class="my-4 p-3 bg-gradient-to-br from-rose-50/80 via-amber-50/40 to-white rounded-2xl border border-rose-200/70 flex flex-col gap-2">
             <div class="min-w-0">
               <div id="ownerUserName" class="text-xs font-black text-[#0F2C59] truncate">Owner</div>
-              <div class="text-[10px] text-[#B5212A] font-bold truncate">Pemilik &amp; Keuangan</div>
+              <div class="text-[10px] text-[#B5212A] font-bold truncate">Executive • Commercial &amp; Finance</div>
             </div>
             <!-- Live Store Shift Status Pill -->
             <div id="ownerStoreStatusPill" class="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-white text-slate-600 flex items-center gap-1.5 border border-slate-200">
               <span class="w-2 h-2 rounded-full bg-slate-400"></span>
-              <span>Memeriksa Status Toko...</span>
+              <span>Memverifikasi Status Operasional...</span>
             </div>
           </div>
 
           <!-- Menu Navigasi Utama -->
           <div class="space-y-1.5 mt-2">
-            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2">MENU UTAMA</div>
+            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-2">NAVIGASI EKSEKUTIF</div>
             
             <button onclick="setOwnerTab('summary')" id="sidebarBtn_summary" 
               class="sidebar-link active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition text-left">
               <span class="text-base">📊</span>
-              <span>Ringkasan Hari Ini</span>
+              <span>Executive Overview</span>
             </button>
 
             <button onclick="setOwnerTab('batches')" id="sidebarBtn_batches" 
               class="sidebar-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50/60 transition text-left">
               <span class="text-base">📋</span>
-              <span>Riwayat Produksi</span>
+              <span>Audit Log Produksi</span>
             </button>
 
             <div>
@@ -626,9 +626,9 @@
                 <button type="button" onclick="setOwnerInventorySubtab(currentInventorySubtab || 'raw')" 
                   class="flex-1 flex items-center gap-3 px-3.5 py-2.5 text-left min-w-0">
                   <span class="text-base shrink-0">🏢</span>
-                  <span class="truncate">Stok &amp; Gudang</span>
+                  <span class="truncate">Inventory &amp; Supply</span>
                 </button>
-                <button type="button" onclick="toggleInventoryDropdown(event)" aria-label="Buka atau tutup submenu Stok & Gudang"
+                <button type="button" onclick="toggleInventoryDropdown(event)" aria-label="Buka atau tutup submenu Inventory & Supply"
                   class="px-2.5 py-2 mr-1 rounded-lg hover:bg-rose-100/70 text-slate-400 hover:text-[#B5212A] transition shrink-0">
                   <svg id="inventoryDropdownChevron" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -639,17 +639,17 @@
                 <button onclick="setOwnerInventorySubtab('raw')" id="sidebarSubBtn_raw"
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50/60 transition text-left">
                   <span>🌾</span>
-                  <span>Stok Bahan Baku</span>
+                  <span>Raw Material Stock</span>
                 </button>
                 <button onclick="setOwnerInventorySubtab('finished')" id="sidebarSubBtn_finished"
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50/60 transition text-left">
                   <span>📦</span>
-                  <span>Stok Produk Jadi</span>
+                  <span>Finished Goods (SKU)</span>
                 </button>
                 <button onclick="setOwnerInventorySubtab('history')" id="sidebarSubBtn_history"
                   class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50/60 transition text-left">
                   <span>📜</span>
-                  <span>Riwayat &amp; Arus Barang</span>
+                  <span>Stock Ledger &amp; Mutasi</span>
                 </button>
               </div>
             </div>
@@ -657,36 +657,36 @@
             <button onclick="setOwnerTab('bom')" id="sidebarBtn_bom" 
               class="sidebar-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50/60 transition text-left">
               <span class="text-base">🧾</span>
-              <span>Resep &amp; Modal (HPP)</span>
+              <span>Master BOM &amp; COGS (HPP)</span>
             </button>
 
             <button onclick="setOwnerTab('accounts')" id="sidebarBtn_accounts" 
               class="sidebar-link w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-600 hover:bg-rose-50/60 transition text-left">
               <span class="text-base">🔑</span>
-              <span>Kelola Akun &amp; PIN</span>
+              <span>Access &amp; User Control</span>
             </button>
           </div>
 
           <!-- Aksi Cepat -->
           <div class="mt-6 space-y-2">
-            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-1">AKSI CEPAT</div>
+            <div class="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-3 mb-1">COMMERCIAL &amp; OPS ACTIONS</div>
             
             <button onclick="openRestockModal()" 
               class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-900 hover:bg-emerald-100 transition border border-emerald-200 shadow-2xs">
               <span>🌾</span>
-              <span class="truncate">Catat Bahan Masuk</span>
+              <span class="truncate">Inbound Raw Material</span>
             </button>
 
             <button onclick="openImportRanduModal()" 
               class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 text-indigo-900 hover:bg-indigo-100 transition border border-indigo-200 shadow-2xs">
               <span>📥</span>
-              <span class="truncate">Upload Penjualan Kasir</span>
+              <span class="truncate">Sync Sales Randu POS</span>
             </button>
 
             <button onclick="openSpecialModal()" 
               class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-50 text-amber-900 hover:bg-amber-100 transition border border-amber-200 shadow-2xs">
               <span>🎁</span>
-              <span class="truncate">Catat Sampel / Tester</span>
+              <span class="truncate">Alokasi Sampel &amp; Promo</span>
             </button>
           </div>
         </div>
@@ -696,7 +696,7 @@
           <button onclick="logout()" 
             class="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold text-[#B5212A] bg-rose-50 hover:bg-rose-100 border border-rose-200 transition">
             <span>🚪</span>
-            <span>Keluar / Ganti Akun</span>
+            <span>Sign Out / Switch Role</span>
           </button>
         </div>
       </aside>
@@ -711,19 +711,19 @@
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
             </button>
             <div>
-              <h2 id="ownerPageHeaderTitle" class="text-base sm:text-lg font-black text-[#0F2C59]">Ringkasan Hari Ini</h2>
-              <p class="text-[11px] text-slate-500 hidden sm:block">Pantau hasil masak dapur, sisa stok, dan laporan harian.</p>
+              <h2 id="ownerPageHeaderTitle" class="text-base sm:text-lg font-black text-[#0F2C59]">Executive Overview</h2>
+              <p class="text-[11px] text-slate-500 hidden sm:block">Analitik performa produksi, efisiensi yield, valuasi COGS &amp; kontrol inventori real-time.</p>
             </div>
           </div>
 
           <div class="flex items-center gap-2 sm:gap-3">
-            <span id="ownerLastUpdated" class="hidden sm:inline text-[11px] text-slate-400" title="Data diperbarui otomatis tiap 15 detik"></span>
+            <span id="ownerLastUpdated" class="hidden sm:inline text-[11px] text-slate-400" title="Auto-sync setiap 15 detik"></span>
             <span id="ownerHeaderShiftPill" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <span>Shift Aktif</span>
             </span>
             <button onclick="logout()" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-[#B5212A] hover:bg-rose-50 rounded-xl transition border border-slate-200">
-              <span>Keluar</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </header>
@@ -731,158 +731,145 @@
         <!-- CONTAINER WRAPPER UNTUK KONTEN TAB -->
         <main class="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl">
 
-          <!-- TAB 1: RINGKASAN HARI INI -->
+          <!-- TOP EXECUTIVE DATE & CALENDAR RANGE FILTER BAR (PALING ATAS) -->
+          <div id="ownerTopDateBar" class="relative bg-white rounded-3xl border border-slate-200 shadow-sm px-4 py-3.5 sm:px-5">
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <!-- Tanggal Hari Ini & Rentang Aktif -->
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#0F2C59] to-[#1E4E8C] text-white flex items-center justify-center text-base shadow-sm shrink-0">
+                  📅
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[10px] font-black uppercase tracking-widest text-[#B5212A]">Reporting Date</span>
+                    <span id="ownerPeriodMatchBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">0 Batch</span>
+                  </div>
+                  <div id="ownerTopFullDate" class="text-sm sm:text-[15px] font-black text-[#0F2C59] leading-tight mt-0.5 whitespace-nowrap">Hari Ini</div>
+                  <div class="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5 truncate">
+                    <span>Periode:</span>
+                    <span id="ownerActivePeriodPill" class="font-bold text-[#B5212A] truncate">Hari Ini</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Preset Cepat & Pemilih Rentang Tanggal Kalender (Sejajar Horizontal) -->
+              <div class="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+                <!-- Quick Period Presets -->
+                <div class="flex items-center gap-1 bg-rose-50/70 border border-rose-100 p-1 rounded-xl text-xs font-bold shrink-0">
+                  <button type="button" onclick="setOwnerPeriodFilter('today')" id="btnC_today" class="px-2.5 py-1.5 rounded-lg bg-white text-[#B5212A] shadow-xs transition whitespace-nowrap">Hari Ini</button>
+                  <button type="button" onclick="setOwnerPeriodFilter('7d')" id="btnC_7d" class="px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-[#B5212A] transition whitespace-nowrap">7 Hari</button>
+                  <button type="button" onclick="setOwnerPeriodFilter('this_month')" id="btnC_this_month" class="px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-[#B5212A] transition whitespace-nowrap">Bulan Ini</button>
+                </div>
+
+                <!-- Direct Date Range Inputs + Interactive Calendar Button -->
+                <div class="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-2xl p-1 shrink-0">
+                  <input type="date" id="ownerDateStart" aria-label="Tanggal Mulai" onchange="handleOwnerDateInputChange()"
+                    class="w-[124px] px-2 py-1 text-xs font-bold text-[#0F2C59] bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-300">
+                  <span class="text-[11px] font-bold text-slate-400">s/d</span>
+                  <input type="date" id="ownerDateEnd" aria-label="Tanggal Akhir" onchange="handleOwnerDateInputChange()"
+                    class="w-[124px] px-2 py-1 text-xs font-bold text-[#0F2C59] bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-300">
+                  <button type="button" id="ownerCalendarToggleBtn" onclick="toggleOwnerCalendar()"
+                    class="px-3 py-1.5 rounded-xl bg-[#0F2C59] hover:bg-[#1E4E8C] text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs transition whitespace-nowrap">
+                    <span>🗓️</span>
+                    <span id="ownerCalendarBtnLabel">Kalender</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- INTERACTIVE CALENDAR POPOVER -->
+            <div id="ownerCalendarPopover" class="hidden absolute right-4 sm:right-5 top-full mt-2 z-30 w-[320px] sm:w-[356px] bg-white rounded-3xl border border-slate-200 shadow-2xl p-4 space-y-3 fade-in">
+              <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+                <button type="button" onclick="navOwnerCalendarMonth(-1)" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-[#B5212A] text-slate-600 font-black transition" aria-label="Bulan Sebelumnya">‹</button>
+                <div id="ownerCalMonthLabel" class="text-sm font-black text-[#0F2C59]">Desember 2026</div>
+                <button type="button" onclick="navOwnerCalendarMonth(1)" class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-[#B5212A] text-slate-600 font-black transition" aria-label="Bulan Berikutnya">›</button>
+              </div>
+
+              <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span>
+              </div>
+
+              <div id="ownerCalGrid" class="grid grid-cols-7 gap-1">
+                <!-- Rendered by renderOwnerCalendar() -->
+              </div>
+
+              <div class="flex items-center justify-between text-[11px] pt-2 border-t border-slate-100">
+                <div class="flex items-center gap-1.5 text-slate-500">
+                  <span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
+                  <span>Ada data produksi</span>
+                </div>
+                <span id="ownerCalRangePreview" class="font-bold text-[#0F2C59]">Pilih rentang</span>
+              </div>
+
+              <div class="flex items-center gap-2 pt-1">
+                <button type="button" onclick="setOwnerPeriodFilter('today'); closeOwnerCalendar();" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">Hari Ini</button>
+                <button type="button" onclick="applyOwnerCustomDateRange()" class="flex-1 px-3 py-2 rounded-xl bg-gradient-to-r from-[#B5212A] to-[#8F171F] hover:from-[#9F1A22] hover:to-[#781218] text-white text-xs font-bold shadow-xs transition">✓ Terapkan Rentang</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 1: EXECUTIVE OVERVIEW -->
       <div id="ownerTabContent_summary" class="space-y-6">
         
-        <!-- LIVE OPERATIONAL STORE STATUS & RECONCILIATION BANNER -->
+        <!-- LIVE OPERATIONAL SHIFT STATUS & RECONCILIATION BANNER -->
         <div id="ownerStoreStatusBanner" class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm transition-all">
           <!-- Rendered dynamically by renderOwnerStoreStatus() -->
         </div>
 
-        <!-- KESIMPULAN HARI INI -->
+        <!-- EXECUTIVE VERDICT BANNER -->
         <div id="ownerVerdict" class="rounded-3xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border-slate-200">
           <!-- Rendered by renderOwnerVerdict() -->
         </div>
 
-        <!-- 4 KPI CARDS -->
+        <!-- 4 EXECUTIVE KPI CARDS -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div class="card-lift bg-white p-4 rounded-3xl border border-slate-200 border-t-4 border-t-[#3A86FF] shadow-sm flex items-start justify-between">
             <div>
-              <div id="kpiTotalBatchLabel" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Jumlah Masak Hari Ini</div>
+              <div id="kpiTotalBatchLabel" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Production Volume</div>
               <div id="kpiTotalBatchVal" class="text-2xl font-black text-[#0F2C59] mt-1">0 Batch</div>
-              <div id="kpiTotalBatchSub" class="text-xs text-slate-500 mt-1">Belum ada produksi</div>
+              <div id="kpiTotalBatchSub" class="text-xs text-slate-500 mt-1">Belum ada realisasi batch</div>
             </div>
             <div class="w-10 h-10 rounded-2xl bg-blue-100 text-[#1E4E8C] flex items-center justify-center font-bold">📦</div>
           </div>
 
           <div class="card-lift bg-white p-4 rounded-3xl border border-slate-200 border-t-4 border-t-emerald-500 shadow-sm flex items-start justify-between">
             <div>
-              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Hasil Bagus Siap Jual</div>
+              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Sellable Output (SKU)</div>
               <div id="kpiTotalOutputVal" class="text-2xl font-black text-slate-800 mt-1">0 Pcs</div>
-              <div id="kpiTotalOutputSub" class="text-xs text-emerald-600 font-semibold mt-1">Total hasil bagus periode ini</div>
+              <div id="kpiTotalOutputSub" class="text-xs text-emerald-600 font-semibold mt-1">Finished goods lolos QC</div>
             </div>
             <div class="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">✓</div>
           </div>
 
           <div class="card-lift bg-white p-4 rounded-3xl border border-slate-200 border-t-4 border-t-[#B5212A] shadow-sm flex items-start justify-between">
             <div>
-              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Keberhasilan Masak</div>
+              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Production Yield Rate</div>
               <div id="kpiAvgYieldVal" class="text-2xl font-black text-[#0F2C59] mt-1">–</div>
-              <div id="kpiAvgYieldSub" class="text-xs text-slate-400 font-bold mt-1">Belum ada batch</div>
+              <div id="kpiAvgYieldSub" class="text-xs text-slate-400 font-bold mt-1">Menunggu realisasi</div>
             </div>
             <div id="kpiAvgYieldBadge" class="w-10 h-10 rounded-2xl bg-rose-50 text-[#B5212A] flex items-center justify-center font-black text-sm">–</div>
           </div>
 
           <div class="card-lift bg-white p-4 rounded-3xl border border-slate-200 border-t-4 border-t-amber-500 shadow-sm flex items-start justify-between">
             <div>
-              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Batch Bermasalah</div>
+              <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Deviation &amp; SLA Alert</div>
               <div id="kpiDeviatedBatchVal" class="text-2xl font-black text-amber-600 mt-1">0 Batch</div>
-              <div id="kpiDeviatedBatchSub" class="text-xs text-slate-500 font-medium mt-1">Semua berjalan normal</div>
+              <div id="kpiDeviatedBatchSub" class="text-xs text-slate-500 font-medium mt-1">On-target sesuai standar</div>
             </div>
             <div class="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">⚠️</div>
           </div>
         </div>
 
-        <!-- KARTU KONTROL TAMBAHAN -->
-        <div id="ownerControlCards" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <!-- Rendered by renderOwnerControlCards() -->
-        </div>
-
-        <!-- PERLU PERHATIAN (ANOMALI & TINDAK LANJUT) -->
-        <div id="ownerAnomalyPanel" class="bg-white rounded-3xl border border-slate-200 border-l-4 border-l-[#B5212A] p-5 sm:p-6 shadow-sm space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="font-bold text-slate-800 text-base">Perlu Perhatian (Masalah Dapur &amp; Stok)</h3>
-                <span id="anomalyCountBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">–</span>
-              </div>
-              <p class="text-xs text-slate-400">Kendala masak, stok hampir habis, dan selisih barang muncul di sini. Klik "Tindak" setelah dibereskan.</p>
-            </div>
-            <div id="anomalyFilterBtns" class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold self-start sm:self-auto">
-              <button onclick="setAnomalyFilter('all')" data-f="all" class="px-2.5 py-1 rounded-lg">Semua</button>
-              <button onclick="setAnomalyFilter('merah')" data-f="merah" class="px-2.5 py-1 rounded-lg">Darurat</button>
-              <button onclick="setAnomalyFilter('kuning')" data-f="kuning" class="px-2.5 py-1 rounded-lg">Perlu Cek</button>
-              <button onclick="setAnomalyFilter('riwayat')" data-f="riwayat" class="px-2.5 py-1 rounded-lg">Sudah Ditindak</button>
-            </div>
-          </div>
-          <div id="anomalyList" class="space-y-2 max-h-[420px] overflow-y-auto custom-scroll pr-1"></div>
-        </div>
-
-        <!-- ARUS STOK HARI INI -->
-        <div class="bg-white rounded-3xl border border-slate-200 border-t-4 border-t-indigo-500 p-5 sm:p-6 shadow-sm space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
-            <div>
-              <div class="flex items-center gap-2">
-                <h3 class="font-bold text-slate-800 text-base">Arus Stok Hari Ini</h3>
-              </div>
-              <p class="text-xs text-slate-400">Ringkasan barang keluar-masuk: Stok Awal + Hasil Masak - Terjual - Sampel = Sisa Akhir.</p>
-            </div>
-            <div class="flex items-center gap-2">
-              <button onclick="openImportRanduModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition flex items-center gap-1">
-                <span>📥 Upload Penjualan Kasir</span>
-              </button>
-              <button onclick="openSpecialModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition flex items-center gap-1">
-                <span>+ Catat Sampel</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-center">
-            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">1. Stok Awal</span>
-              <div id="cycleStokAwal" class="text-2xl font-black text-slate-700 mt-1">0 <span class="text-xs font-normal">Pcs</span></div>
-              <div class="text-[11px] text-slate-500 mt-0.5">Sisa hari sebelumnya</div>
-            </div>
-
-            <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
-              <span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">2. (+) Masuk Dapur</span>
-              <div id="cycleProduksiMasuk" class="text-2xl font-black text-emerald-600 mt-1">+0 <span class="text-xs font-normal">Pcs</span></div>
-              <div class="text-[11px] text-emerald-700 mt-0.5">Hasil bagus hari ini</div>
-            </div>
-
-            <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200">
-              <span class="text-[10px] font-bold text-rose-700 uppercase tracking-wider block">3. (-) Terjual Kasir</span>
-              <div id="cyclePenjualanKeluar" class="text-2xl font-black text-rose-600 mt-1">-0 <span class="text-xs font-normal">Pcs</span></div>
-              <div class="text-[11px] text-rose-700 mt-0.5">Dari data kasir Randu</div>
-            </div>
-
-            <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
-              <span class="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">4. (-) Sampel / Tester</span>
-              <div id="cycleSampelKeluar" class="text-2xl font-black text-amber-600 mt-1">-0 <span class="text-xs font-normal">Pcs</span></div>
-              <div class="text-[11px] text-amber-700 mt-0.5">Tester pelanggan / B2B</div>
-            </div>
-
-            <div class="p-3.5 rounded-2xl bg-blue-50/70 border-2 border-[#3A86FF]">
-              <span class="text-[10px] font-bold text-[#1E4E8C] uppercase tracking-wider block">5. (=) Sisa Seharusnya</span>
-              <div id="cycleStokAkhir" class="text-2xl font-black text-[#0F2C59] mt-1">0 <span class="text-xs font-normal">Pcs</span></div>
-              <div class="text-[11px] text-blue-700 font-semibold mt-0.5">Catatan akhir hari</div>
-            </div>
-          </div>
-
-          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div>
-              <span class="font-bold text-[#0F2C59]">Hitungan:</span>
-              <span id="cycleFormulaText" class="font-mono text-slate-700 ml-1">Sisa = 0 + 0 - 0 - 0 = <strong>0 Pcs</strong></span>
-            </div>
-            <span id="cycleOpnameBadge" class="text-emerald-700 font-bold bg-emerald-100/60 px-2.5 py-0.5 rounded-lg flex items-center gap-1">
-              <span>✓ Hitungan Cocok</span>
-            </span>
-          </div>
-        </div>
-
-        <!-- GRAFIK KEBERHASILAN MASAK -->
-        <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 shadow-sm">
+        <!-- GRAFIK PERFORMA PRODUCTION YIELD (DIPINDAHKAN KE BAGIAN ATAS) -->
+        <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 border-t-4 border-t-[#0F2C59] shadow-sm">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
             <div>
-              <h3 id="chartTrendTitle" class="font-bold text-slate-800 text-base">Grafik Keberhasilan Masak (%)</h3>
-              <p id="chartTrendSubtitle" class="text-xs text-slate-400">Garis putus-putus menandakan batas target minimal (90%).</p>
+              <h3 id="chartTrendTitle" class="font-black text-[#0F2C59] text-base">Production Yield Performance (%)</h3>
+              <p id="chartTrendSubtitle" class="text-xs text-slate-400">Benchmark garis putus-putus menandakan SLA efisiensi minimal (90%). Filter rentang tanggal melalui kalender di atas.</p>
             </div>
-            <div class="flex items-center gap-1 bg-rose-50/60 border border-rose-100 p-1 rounded-xl text-xs font-bold">
-              <button onclick="setOwnerPeriodFilter('today')" id="btnC_today" class="px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition">Hari Ini</button>
-              <button onclick="setOwnerPeriodFilter('7d')" id="btnC_7d" class="px-2.5 py-1 rounded-lg bg-white text-[#B5212A] shadow-xs transition">7 Hari</button>
-              <button onclick="setOwnerPeriodFilter('this_month')" id="btnC_this_month" class="px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition">Bulan Ini</button>
-              <button onclick="setOwnerPeriodFilter('last_month')" id="btnC_last_month" class="px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#B5212A] transition">Bulan Lalu</button>
-            </div>
+            <button type="button" onclick="exportCSVData()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-[#B5212A] border border-slate-200 transition self-start sm:self-auto">
+              ⬇ Export Report CSV
+            </button>
           </div>
 
           <div class="w-full h-64 sm:h-72 relative">
@@ -891,56 +878,132 @@
           <div id="chartTrendInsight" class="hidden mt-3 text-xs font-semibold px-3 py-2 rounded-xl"></div>
 
           <div class="flex flex-wrap items-center justify-center gap-5 mt-4 pt-3 border-t border-slate-100 text-xs text-slate-600">
-            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span> Bagus (&ge;90%)</span>
-            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500"></span> Perlu Cek (80-89%)</span>
-            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-500"></span> Bermasalah (&lt;80%)</span>
-            <span class="flex items-center gap-1.5"><span class="w-4 h-0.5 border-t-2 border-dashed border-slate-400"></span> Batas Minimal 90%</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500"></span> Optimal (&ge;90%)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-500"></span> Watchlist (80–89%)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-500"></span> Critical Deviation (&lt;80%)</span>
+            <span class="flex items-center gap-1.5"><span class="w-4 h-0.5 border-t-2 border-dashed border-slate-400"></span> Benchmark SLA 90%</span>
           </div>
         </div>
 
-        <!-- PENYEBAB HASIL BERKURANG & BAHAN BAKU -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 border-t-4 border-t-rose-500 shadow-sm">
-            <div class="flex items-start justify-between gap-2 mb-4">
-              <div>
-                <h3 class="font-bold text-slate-800 text-base">Penyebab Hasil Berkurang / Gagal</h3>
-                <p class="text-xs text-slate-400">Perkiraan nilai bahan yang terbuang berdasarkan penyebab.</p>
+        <!-- KARTU KONTROL VALUASI KERUGIAN & REALISASI COMMERCIAL (TANPA KETAHANAN BAHAN BAKU 0X MASAK) -->
+        <div id="ownerControlCards" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <!-- Rendered by renderOwnerControlCards() -->
+        </div>
+
+        <!-- COMMERCIAL & OPERATIONS ACTION CENTER (ANOMALI & TINDAK LANJUT) -->
+        <div id="ownerAnomalyPanel" class="bg-white rounded-3xl border border-slate-200 border-l-4 border-l-[#B5212A] p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="font-bold text-slate-800 text-base">Action Center &amp; Risk Monitoring</h3>
+                <span id="anomalyCountBadge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">–</span>
               </div>
-              <span id="ownerParetoTotal" class="hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-[#B5212A] border border-rose-200 shrink-0"></span>
+              <p class="text-xs text-slate-400">Deteksi dini deviasi yield, risiko out-of-stock outlet, dan varians stok opname. Catat resolusi pada tombol "Tindak".</p>
             </div>
-            <div id="ownerParetoList" class="space-y-3"></div>
-            <div id="ownerParetoInsight" class="hidden mt-4 text-xs text-slate-700 bg-rose-50/50 border border-rose-200 rounded-xl px-3 py-2"></div>
+            <div id="anomalyFilterBtns" class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold self-start sm:self-auto">
+              <button onclick="setAnomalyFilter('all')" data-f="all" class="px-2.5 py-1 rounded-lg">Semua</button>
+              <button onclick="setAnomalyFilter('merah')" data-f="merah" class="px-2.5 py-1 rounded-lg">Critical</button>
+              <button onclick="setAnomalyFilter('kuning')" data-f="kuning" class="px-2.5 py-1 rounded-lg">Watchlist</button>
+              <button onclick="setAnomalyFilter('riwayat')" data-f="riwayat" class="px-2.5 py-1 rounded-lg">Resolved</button>
+            </div>
           </div>
-          <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 border-t-4 border-t-emerald-500 shadow-sm">
-            <div class="flex items-start justify-between gap-2 mb-4">
-              <div>
-                <h3 class="font-bold text-slate-800 text-base">Ketersediaan Bahan Baku</h3>
-                <p class="text-xs text-slate-400">Perkiraan sisa bahan cukup untuk berapa kali masak.</p>
+          <div id="anomalyList" class="space-y-2 max-h-[420px] overflow-y-auto custom-scroll pr-1"></div>
+        </div>
+
+        <!-- CLOSED-LOOP INVENTORY LEDGER (LIVE HARIAN) -->
+        <div class="bg-white rounded-3xl border border-slate-200 border-t-4 border-t-indigo-500 p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <h3 class="font-bold text-slate-800 text-base">Closed-Loop Inventory Ledger</h3>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wider">Live Daily Balance</span>
               </div>
-              <button onclick="openRestockModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition shrink-0">+ Bahan Masuk</button>
+              <p class="text-xs text-slate-400">Rekonsiliasi 5 tahap: Opening Stock + Inbound Production − POS Sell-Through − Promo/Sampling = Ending Book Balance.</p>
             </div>
-            <div id="ownerMaterialCoverList" class="space-y-3"></div>
+            <div class="flex items-center gap-2">
+              <button onclick="openImportRanduModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 transition flex items-center gap-1">
+                <span>📥 Sync Sales Randu POS</span>
+              </button>
+              <button onclick="openSpecialModal()" class="text-xs font-bold px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 transition flex items-center gap-1">
+                <span>+ Alokasi Sampel / Promo</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-center">
+            <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+              <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">1. Opening Stock</span>
+              <div id="cycleStokAwal" class="text-2xl font-black text-slate-700 mt-1">0 <span class="text-xs font-normal">Pcs</span></div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Carry-over shift sebelumnya</div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200">
+              <span class="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">2. (+) Inbound Output</span>
+              <div id="cycleProduksiMasuk" class="text-2xl font-black text-emerald-600 mt-1">+0 <span class="text-xs font-normal">Pcs</span></div>
+              <div class="text-[11px] text-emerald-700 mt-0.5">Finished goods lolos QC</div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200">
+              <span class="text-[10px] font-bold text-rose-700 uppercase tracking-wider block">3. (-) Sell-Through POS</span>
+              <div id="cyclePenjualanKeluar" class="text-2xl font-black text-rose-600 mt-1">-0 <span class="text-xs font-normal">Pcs</span></div>
+              <div class="text-[11px] text-rose-700 mt-0.5">Sinkronisasi Randu POS</div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
+              <span class="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">4. (-) Promo &amp; Sampling</span>
+              <div id="cycleSampelKeluar" class="text-2xl font-black text-amber-600 mt-1">-0 <span class="text-xs font-normal">Pcs</span></div>
+              <div class="text-[11px] text-amber-700 mt-0.5">Tester retail / sampling B2B</div>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-blue-50/70 border-2 border-[#3A86FF]">
+              <span class="text-[10px] font-bold text-[#1E4E8C] uppercase tracking-wider block">5. (=) Ending Book Stock</span>
+              <div id="cycleStokAkhir" class="text-2xl font-black text-[#0F2C59] mt-1">0 <span class="text-xs font-normal">Pcs</span></div>
+              <div class="text-[11px] text-blue-700 font-semibold mt-0.5">Saldo pembukuan berjalan</div>
+            </div>
+          </div>
+
+          <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs text-slate-600 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <span class="font-bold text-[#0F2C59]">Reconciliation Formula:</span>
+              <span id="cycleFormulaText" class="font-mono text-slate-700 ml-1">Balance = 0 + 0 - 0 - 0 = <strong>0 Pcs</strong></span>
+            </div>
+            <span id="cycleOpnameBadge" class="text-emerald-700 font-bold bg-emerald-100/60 px-2.5 py-0.5 rounded-lg flex items-center gap-1">
+              <span>✓ Ledger Reconciled</span>
+            </span>
           </div>
         </div>
 
-        <!-- KONDISI PER PRODUK -->
+        <!-- ANALISIS PARETO ROOT-CAUSE YIELD LOSS (FULL WIDTH) -->
+        <div class="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200 border-t-4 border-t-rose-500 shadow-sm">
+          <div class="flex items-start justify-between gap-2 mb-4">
+            <div>
+              <h3 class="font-bold text-slate-800 text-base">Pareto Root-Cause Analysis (Yield Loss &amp; Waste)</h3>
+              <p class="text-xs text-slate-400">Valuasi estimasi kehilangan margin (berbasis COGS/HPP) dikelompokkan berdasarkan faktor deviasi utama.</p>
+            </div>
+            <span id="ownerParetoTotal" class="hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-[#B5212A] border border-rose-200 shrink-0"></span>
+          </div>
+          <div id="ownerParetoList" class="space-y-3"></div>
+          <div id="ownerParetoInsight" class="hidden mt-4 text-xs text-slate-700 bg-rose-50/50 border border-rose-200 rounded-xl px-3 py-2"></div>
+        </div>
+
+        <!-- MATRIKS PERFORMA & POSISI SKU -->
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
           <div class="p-5 sm:p-6 pb-3 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white">
-            <h3 class="font-bold text-slate-800 text-base">Kondisi per Menu</h3>
-            <p class="text-xs text-slate-400">Ringkasan hasil masak dan posisi sisa stok per produk.</p>
+            <h3 class="font-bold text-slate-800 text-base">SKU Performance &amp; Stock Position Matrix</h3>
+            <p class="text-xs text-slate-400">Perbandingan efisiensi yield, eksposur loss COGS, serta distribusi stok kanal Outlet &amp; Buffer Freezer per SKU.</p>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs sm:text-sm min-w-[640px]">
               <thead class="bg-slate-50 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
                 <tr>
-                  <th class="p-3.5">Menu</th>
-                  <th class="p-3.5 text-center">Masak</th>
-                  <th class="p-3.5 text-center">Keberhasilan</th>
-                  <th class="p-3.5 text-right">Susut / Gagal</th>
-                  <th class="p-3.5 text-center">Sisa Catatan</th>
-                  <th class="p-3.5 text-center">Di Kedai</th>
-                  <th class="p-3.5 text-center">Di Freezer</th>
-                  <th class="p-3.5 text-center">Status</th>
+                  <th class="p-3.5">SKU Produk</th>
+                  <th class="p-3.5 text-center">Batch</th>
+                  <th class="p-3.5 text-center">Yield Rate</th>
+                  <th class="p-3.5 text-right">Loss Valuation</th>
+                  <th class="p-3.5 text-center">Book Balance</th>
+                  <th class="p-3.5 text-center">Outlet Stock</th>
+                  <th class="p-3.5 text-center">Buffer Freezer</th>
+                  <th class="p-3.5 text-center">Health Status</th>
                 </tr>
               </thead>
               <tbody id="ownerProductTableBody" class="divide-y divide-slate-100"></tbody>
@@ -950,15 +1013,15 @@
 
       </div>
 
-      <!-- TAB 2: RIWAYAT PRODUKSI -->
+      <!-- TAB 2: AUDIT LOG PRODUKSI -->
       <div id="ownerTabContent_batches" class="hidden bg-white rounded-3xl border border-slate-200 border-t-4 border-t-[#B5212A] shadow-sm overflow-hidden">
         <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-gradient-to-r from-rose-50/40 via-white to-white">
           <div>
-            <h3 id="ownerBatchTableTitle" class="font-bold text-slate-800 text-base">Riwayat Produksi Dapur</h3>
-            <p id="ownerBatchTableSubtitle" class="text-xs text-slate-400">Mencatat siapa yang memasak, bahan terpakai, hasil bagus, dan barang gagal.</p>
+            <h3 id="ownerBatchTableTitle" class="font-bold text-slate-800 text-base">Audit Log Produksi &amp; Deviasi</h3>
+            <p id="ownerBatchTableSubtitle" class="text-xs text-slate-400">Rekam jejak PIC produksi, konsumsi BOM, sellable output, waste/reject, dan root-cause deviasi.</p>
           </div>
           <button onclick="exportCSVData()" id="ownerBtnExportCsv" class="text-xs font-bold px-3.5 py-2 rounded-xl bg-rose-50 text-[#B5212A] hover:bg-rose-100 border border-rose-200 transition flex items-center gap-1">
-            <span>Unduh Laporan CSV</span> &rarr;
+            <span>Export Report CSV</span> &rarr;
           </button>
         </div>
 
@@ -966,17 +1029,17 @@
           <table class="w-full text-left border-collapse text-xs">
             <thead>
               <tr class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                <th class="p-3.5">Kode</th>
-                <th class="p-3.5">Waktu</th>
-                <th class="p-3.5">Staf</th>
-                <th class="p-3.5">Menu</th>
-                <th class="p-3.5">Bahan Terpakai</th>
+                <th class="p-3.5">Batch ID</th>
+                <th class="p-3.5">Timestamp</th>
+                <th class="p-3.5">PIC</th>
+                <th class="p-3.5">SKU Produk</th>
+                <th class="p-3.5">Konsumsi BOM</th>
                 <th class="p-3.5 text-center">Target</th>
-                <th class="p-3.5 text-center">Hasil Bagus</th>
-                <th class="p-3.5 text-center text-rose-700">Gagal / Reject</th>
-                <th class="p-3.5 text-center">Keberhasilan</th>
-                <th class="p-3.5">Alasan</th>
-                <th class="p-3.5 text-center">Status</th>
+                <th class="p-3.5 text-center">Sellable Output</th>
+                <th class="p-3.5 text-center text-rose-700">Waste / Reject</th>
+                <th class="p-3.5 text-center">Yield Rate</th>
+                <th class="p-3.5">Root Cause / Notes</th>
+                <th class="p-3.5 text-center">SLA Status</th>
               </tr>
             </thead>
             <tbody id="ownerBatchTableBody" class="divide-y divide-slate-100 font-medium text-slate-700">
@@ -989,7 +1052,7 @@
       <!-- TAB 3: STOK & GUDANG (3 SUB-BAB: BAHAN BAKU, PRODUK JADI, RIWAYAT & ARUS BARANG) -->
       <div id="ownerTabContent_inventory" class="hidden space-y-5">
 
-        <!-- SUB-BAB 1: STOK BAHAN BAKU -->
+        <!-- SUB-BAB 1: RAW MATERIAL STOCK -->
         <div id="inventorySubContent_raw" class="space-y-5">
           <div class="bg-white rounded-3xl border border-slate-200 border-t-4 border-t-emerald-500 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div class="flex items-center gap-3">
@@ -997,13 +1060,13 @@
                 🌾
               </div>
               <div>
-                <h3 class="font-bold text-slate-800 text-sm sm:text-base">Stok Bahan Baku</h3>
-                <p class="text-xs text-slate-400">Sisa bahan mentah di Freezer Dapur dan Gudang Kering sebelum dimasak.</p>
+                <h3 class="font-bold text-slate-800 text-sm sm:text-base">Raw Material Inventory</h3>
+                <p class="text-xs text-slate-400">Monitoring posisi stok bahan baku strategis pada Cold Storage Dapur &amp; Dry Warehouse.</p>
               </div>
             </div>
             <button onclick="openRestockModal()" 
               class="touch-target px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 active:scale-95 text-white font-bold rounded-2xl text-xs flex items-center gap-2 shadow-sm transition self-start sm:self-auto">
-              <span>+ Catat Bahan Masuk</span>
+              <span>+ Inbound Raw Material</span>
             </button>
           </div>
 
@@ -1012,7 +1075,7 @@
           </div>
         </div>
 
-        <!-- SUB-BAB 2: STOK PRODUK JADI -->
+        <!-- SUB-BAB 2: FINISHED GOODS (SKU) -->
         <div id="inventorySubContent_finished" class="hidden space-y-5">
           <div class="bg-white rounded-3xl border border-slate-200 border-t-4 border-t-[#3A86FF] p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div class="flex items-center gap-3">
@@ -1020,14 +1083,14 @@
                 📦
               </div>
               <div>
-                <h3 class="font-bold text-slate-800 text-sm sm:text-base">Stok Produk Jadi</h3>
-                <p class="text-xs text-slate-400">Makanan siap jual yang tersimpan di Freezer Cadangan dan di Kedai.</p>
+                <h3 class="font-bold text-slate-800 text-sm sm:text-base">Finished Goods Inventory (Ready-to-Sell SKU)</h3>
+                <p class="text-xs text-slate-400">Distribusi SKU siap jual pada kanal Buffer Freezer (Vacuum) dan Outlet Display.</p>
               </div>
             </div>
             <button onclick="openTransferModal()" 
               class="touch-target px-4 py-2.5 bg-gradient-to-r from-[#0F2C59] to-[#1E4E8C] hover:from-[#0A192F] hover:to-[#0F2C59] active:scale-95 text-white font-bold rounded-2xl text-xs flex items-center gap-2 shadow-sm transition self-start sm:self-auto">
               <span>🔄</span>
-              <span>Pindah Stok ke Kedai</span>
+              <span>Replenish ke Outlet</span>
             </button>
           </div>
 
@@ -1040,35 +1103,35 @@
             <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h4 class="font-bold text-slate-800 text-sm sm:text-base">Rincian Stok per Batch (Urutan FIFO)</h4>
+                  <h4 class="font-bold text-slate-800 text-sm sm:text-base">Batch Stock Aging &amp; Shelf-Life Control (FEFO/FIFO)</h4>
                   <span id="finishedBatchCountBadge" class="text-[11px] bg-blue-50 text-[#0F2C59] border border-blue-200 font-bold px-2.5 py-0.5 rounded-full">0 Batch Aktif</span>
-                  <span id="finishedBatchWarningBadge" class="hidden text-[11px] bg-amber-100 text-amber-800 border border-amber-200 font-bold px-2.5 py-0.5 rounded-full">0 Mendekati Expired</span>
+                  <span id="finishedBatchWarningBadge" class="hidden text-[11px] bg-amber-100 text-amber-800 border border-amber-200 font-bold px-2.5 py-0.5 rounded-full">0 Near-Expiry</span>
                 </div>
-                <p class="text-xs text-slate-400 mt-0.5">Batch paling lama / terdekat tanggal kedaluwarsa otomatis berada di urutan atas agar keluar lebih dulu.</p>
+                <p class="text-xs text-slate-400 mt-0.5">Prioritas pelepasan batch berdasarkan shelf-life terdekat untuk meminimalkan risiko waste kedaluwarsa.</p>
               </div>
               <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
-                <button type="button" id="btnFinishedFilter_all" onclick="setFinishedBatchFilter('all')" class="px-3 py-1.5 rounded-xl bg-[#0F2C59] text-white font-bold transition">Semua</button>
-                <button type="button" id="btnFinishedFilter_expiring" onclick="setFinishedBatchFilter('expiring')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-800 font-semibold transition">Mendekati Expired</button>
-                <button type="button" id="btnFinishedFilter_freezer" onclick="setFinishedBatchFilter('freezer')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition">Di Freezer</button>
-                <button type="button" id="btnFinishedFilter_kedai" onclick="setFinishedBatchFilter('kedai')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition">Di Kedai</button>
+                <button type="button" id="btnFinishedFilter_all" onclick="setFinishedBatchFilter('all')" class="px-3 py-1.5 rounded-xl bg-[#0F2C59] text-white font-bold transition">Semua SKU</button>
+                <button type="button" id="btnFinishedFilter_expiring" onclick="setFinishedBatchFilter('expiring')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-800 font-semibold transition">Near-Expiry</button>
+                <button type="button" id="btnFinishedFilter_freezer" onclick="setFinishedBatchFilter('freezer')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition">Buffer Freezer</button>
+                <button type="button" id="btnFinishedFilter_kedai" onclick="setFinishedBatchFilter('kedai')" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold transition">Outlet</button>
               </div>
             </div>
 
             <div class="px-4 sm:px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-              <span class="font-bold text-slate-500">Penanda Masa Simpan:</span>
-              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Aman (&gt; 14 hari)</span>
-              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Mendekati Expired (8–14 hari)</span>
-              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Kritis / Kedaluwarsa (≤ 7 hari)</span>
+              <span class="font-bold text-slate-500">Shelf-Life Indicator:</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Optimal (&gt; 14 hari)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Near-Expiry (8–14 hari)</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Critical / Expired (≤ 7 hari)</span>
             </div>
 
             <div class="overflow-x-auto custom-scroll">
               <table class="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <th class="p-3.5">Produk &amp; Kode Batch</th>
-                    <th class="p-3.5">Tgl Produksi ➔ Kedaluwarsa</th>
-                    <th class="p-3.5">Sisa Stok (Lokasi)</th>
-                    <th class="p-3.5 text-center">Status Kedaluwarsa</th>
+                    <th class="p-3.5">SKU &amp; Batch ID</th>
+                    <th class="p-3.5">Production ➔ Expiry Date</th>
+                    <th class="p-3.5">Remaining Stock (Channel)</th>
+                    <th class="p-3.5 text-center">Shelf-Life Status</th>
                   </tr>
                 </thead>
                 <tbody id="finishedBatchTableBody" class="divide-y divide-slate-100 font-medium text-slate-700">
@@ -1079,14 +1142,14 @@
           </div>
         </div>
 
-        <!-- SUB-BAB 3: RIWAYAT & ARUS BARANG -->
+        <!-- SUB-BAB 3: STOCK LEDGER & MUTASI -->
         <div id="inventorySubContent_history" class="hidden space-y-5">
           <!-- TABEL LAPORAN ARUS BARANG HARIAN -->
           <div class="bg-white rounded-3xl border border-slate-200 border-t-4 border-t-indigo-500 shadow-sm overflow-hidden">
             <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div>
-                <h3 class="font-bold text-slate-800 text-base">Laporan Arus Barang Hari Ini</h3>
-                <p class="text-xs text-slate-400">Catatan jumlah barang dari stok awal, hasil masak, terjual, hingga sisa akhir.</p>
+                <h3 class="font-bold text-slate-800 text-base">Closed-Loop Stock Ledger per SKU</h3>
+                <p class="text-xs text-slate-400">Audit aliran stok harian dari Opening Stock, Inbound Output, POS Sell-Through, hingga Ending Book Balance.</p>
               </div>
               <span id="ownerLiveDateBadge" class="text-xs bg-indigo-50 text-indigo-800 border border-indigo-200 px-3 py-1 rounded-xl font-semibold">
                 Periode: Hari Ini
@@ -1097,13 +1160,13 @@
               <table class="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <th class="p-3.5">Nama Produk</th>
-                    <th class="p-3.5 text-center">1. Stok Awal</th>
-                    <th class="p-3.5 text-center text-emerald-700">2. (+) Masuk Masak</th>
-                    <th class="p-3.5 text-center text-rose-700">3. (-) Terjual Kedai</th>
-                    <th class="p-3.5 text-center text-amber-700">4. (-) Sampel/Tester</th>
-                    <th class="p-3.5 text-center text-blue-700 font-bold">5. (=) Sisa Akhir</th>
-                    <th class="p-3.5 text-center">Status Fisik</th>
+                    <th class="p-3.5">SKU Produk</th>
+                    <th class="p-3.5 text-center">1. Opening</th>
+                    <th class="p-3.5 text-center text-emerald-700">2. (+) Inbound</th>
+                    <th class="p-3.5 text-center text-rose-700">3. (-) Sell-Through</th>
+                    <th class="p-3.5 text-center text-amber-700">4. (-) Promo/Sample</th>
+                    <th class="p-3.5 text-center text-blue-700 font-bold">5. (=) Ending Book</th>
+                    <th class="p-3.5 text-center">Audit Status</th>
                   </tr>
                 </thead>
                 <tbody id="ownerInventoryTableBody" class="divide-y divide-slate-100 font-medium text-slate-700">
@@ -1115,18 +1178,18 @@
             </div>
           </div>
 
-          <!-- TABEL CATATAN BAHAN MASUK & PINDAH LOKASI -->
+          <!-- TABEL MUTASI SUPPLY CHAIN -->
           <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
             <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <div class="flex items-center gap-2.5">
                 <span class="text-xl">📜</span>
                 <div>
-                  <h3 class="font-bold text-slate-800 text-base">Catatan Bahan Masuk &amp; Pindah Lokasi</h3>
-                  <p class="text-xs text-slate-400">Daftar riwayat bahan yang masuk dari supplier atau produk yang dipindah ke kedai.</p>
+                  <h3 class="font-bold text-slate-800 text-base">Supply Chain Mutation &amp; Transfer Log</h3>
+                  <p class="text-xs text-slate-400">Audit log penerimaan bahan baku dari vendor serta replenishment stok antar lokasi.</p>
                 </div>
               </div>
               <button onclick="openRestockModal()" class="px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-xl hover:bg-emerald-100 transition flex items-center gap-1.5 self-start sm:self-auto">
-                <span>+ Catat Bahan Masuk</span>
+                <span>+ Inbound Raw Material</span>
               </button>
             </div>
 
@@ -1134,14 +1197,14 @@
               <table class="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <th class="p-3.5">ID</th>
-                    <th class="p-3.5">Waktu / Tanggal</th>
-                    <th class="p-3.5">Jenis</th>
-                    <th class="p-3.5">Nama Bahan / Produk</th>
-                    <th class="p-3.5 text-center">Jumlah</th>
-                    <th class="p-3.5">Lokasi</th>
-                    <th class="p-3.5">Supplier / Mitra</th>
-                    <th class="p-3.5">Catatan</th>
+                    <th class="p-3.5">Log ID</th>
+                    <th class="p-3.5">Timestamp</th>
+                    <th class="p-3.5">Transaction Type</th>
+                    <th class="p-3.5">Item / SKU</th>
+                    <th class="p-3.5 text-center">Qty</th>
+                    <th class="p-3.5">Storage / Route</th>
+                    <th class="p-3.5">Vendor / PIC</th>
+                    <th class="p-3.5">Remarks</th>
                   </tr>
                 </thead>
                 <tbody id="materialLogsTableBody" class="divide-y divide-slate-100 font-medium text-slate-700">
@@ -1154,21 +1217,21 @@
 
       </div>
 
-      <!-- TAB 4: RESEP & MODAL (CRUD) -->
+      <!-- TAB 4: MASTER BOM & COGS (HPP) -->
       <div id="ownerTabContent_bom" class="hidden bg-white p-5 rounded-3xl border border-slate-200 border-t-4 border-t-amber-500 shadow-sm space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <div class="flex items-center gap-2">
-              <h4 class="font-bold text-slate-800 text-base">Daftar Resep &amp; Modal Bahan (HPP)</h4>
+              <h4 class="font-bold text-slate-800 text-base">Master Bill of Materials (BOM) &amp; Unit COGS (HPP)</h4>
               <span id="bomCountBadge" class="text-[11px] bg-amber-50 text-amber-800 font-bold px-2.5 py-0.5 rounded-full border border-amber-200">
-                4 Menu
+                4 SKU
               </span>
             </div>
-            <p class="text-xs text-slate-400">Atur takaran bahan standar dan perkiraan modal per pcs untuk setiap menu.</p>
+            <p class="text-xs text-slate-400">Standarisasi formulasi resep, struktur biaya COGS per unit, dan kontrol gross margin per SKU.</p>
           </div>
           <div class="flex items-center gap-2">
             <button onclick="openAddRecipeModal()" class="touch-target px-4 py-2 bg-gradient-to-r from-[#B5212A] to-[#8F171F] hover:from-[#9F1A22] hover:to-[#781218] text-white font-bold rounded-2xl text-xs flex items-center gap-1.5 shadow-sm transition active:scale-95">
-              <span>➕ Tambah Menu Baru</span>
+              <span>➕ Register New SKU</span>
             </button>
           </div>
         </div>

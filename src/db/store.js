@@ -2549,7 +2549,25 @@ class JeolStore {
     return m ? m[1] : null;
   }
 
-  getBatchesByPeriod(period = "today") {
+  normalizeDateKey(input) {
+    if (!input) return null;
+    const digits = String(input).trim().replace(/[^0-9]/g, "");
+    return /^\d{8}$/.test(digits) ? digits : null;
+  }
+
+  getBatchesByPeriod(period = "today", startDate = null, endDate = null) {
+    const normStart = this.normalizeDateKey(startDate);
+    const normEnd = this.normalizeDateKey(endDate);
+    if (normStart || normEnd) {
+      let fromKey = normStart || normEnd;
+      let toKey = normEnd || normStart;
+      if (fromKey > toKey) [fromKey, toKey] = [toKey, fromKey];
+      return this.batches.filter((b) => {
+        const k = this.getBatchDateKey(b);
+        return Boolean(k && k >= fromKey && k <= toKey);
+      });
+    }
+
     const todayKey = getWibDateKey();
     const thisMonthPrefix = getWibMonthInfo(0).prefix;
     const lastMonthPrefix = getWibMonthInfo(-1).prefix;
@@ -2565,9 +2583,12 @@ class JeolStore {
     });
   }
 
-  getYieldTrendByPeriod(period = "today") {
-    const list = this.getBatchesByPeriod(period);
-    if (period === "today") {
+  getYieldTrendByPeriod(period = "today", startDate = null, endDate = null) {
+    const list = this.getBatchesByPeriod(period, startDate, endDate);
+    const normStart = this.normalizeDateKey(startDate);
+    const normEnd = this.normalizeDateKey(endDate);
+    const isSingleDay = (normStart && normEnd && normStart === normEnd) || (!normStart && !normEnd && period === "today");
+    if (isSingleDay) {
       return list
         .slice()
         .sort((a, b) => String(a.id).localeCompare(String(b.id)))
@@ -2601,14 +2622,21 @@ class JeolStore {
   }
 
   // --- Reports & CSV Export (Formula Injection Safe) ---
-  getAuditCSV(period = "today") {
-    const list = this.getBatchesByPeriod(period);
+  getAuditCSV(period = "today", startDate = null, endDate = null) {
+    const list = this.getBatchesByPeriod(period, startDate, endDate);
+    const normStart = this.normalizeDateKey(startDate);
+    const normEnd = this.normalizeDateKey(endDate);
     let title = "Hari_Ini";
-    if (period === "last_month") title = getWibMonthInfo(-1).label.replace(/\s+/g, "_");
+    if (normStart || normEnd) {
+      let fromKey = normStart || normEnd;
+      let toKey = normEnd || normStart;
+      if (fromKey > toKey) [fromKey, toKey] = [toKey, fromKey];
+      title = fromKey === toKey ? fromKey : `${fromKey}_sd_${toKey}`;
+    } else if (period === "last_month") title = getWibMonthInfo(-1).label.replace(/\s+/g, "_");
     else if (period === "this_month") title = getWibMonthInfo(0).label.replace(/\s+/g, "_");
     else if (period === "7d") title = "7_Hari_Terakhir";
 
-    let csv = "\uFEFFKode Batch,Waktu,Staf Dapur,Menu,Bahan Terpakai,Target (Pcs),Hasil Bagus (Pcs),Gagal / Reject (Pcs),Keberhasilan (%),Alasan,Status\r\n";
+    let csv = "\uFEFFBatch ID,Timestamp,PIC Produksi,SKU Produk,Konsumsi Bahan (BOM),Target Output (Pcs),Finished Goods (Pcs),Reject / Waste (Pcs),Yield Rate (%),Root Cause / Deviasi,Status SLA\r\n";
     list.forEach((b) => {
       csv += [
         escapeCsvCell(b.id),
@@ -2626,7 +2654,7 @@ class JeolStore {
     });
     return {
       csv,
-      filename: `Laporan_Produksi_Jeol_${title}.csv`
+      filename: `Executive_Production_Report_Jeol_${title}.csv`
     };
   }
 }
