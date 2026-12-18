@@ -374,10 +374,16 @@ function setStoreOpenedState(opened, timeStr = null, openedBy = null) {
 
 function renderKitchenStoreState() {
   const isOpened = getStoreOpenedState();
+  const shellEl = document.getElementById('kitchenShellContainer');
   const closedEl = document.getElementById('kStoreClosedState');
   const openEl = document.getElementById('kStoreOpenState');
   const badge = document.getElementById('storeBadgeHeader');
   const savedTime = escHtml(storeStatusData.openedAt || 'Hari Ini');
+
+  if (shellEl) {
+    shellEl.classList.toggle('max-w-4xl', isOpened);
+    shellEl.classList.toggle('max-w-2xl', !isOpened);
+  }
 
   if (isOpened) {
     if (closedEl) closedEl.classList.add('hidden');
