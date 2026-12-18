@@ -543,7 +543,7 @@
                 <div class="font-bold text-xs text-[#0F2C59]">❄️ Simpan ke Freezer Cadangan</div>
                 <div class="text-[11px] text-slate-500">Stok beku untuk cadangan / pesanan luar kota</div>
               </div>
-              <input type="number" id="allocFreezerVal" min="0" value="0" oninput="checkAllocBalance()" 
+              <input type="number" id="allocFreezerVal" min="0" value="0" onfocus="this.select()" oninput="checkAllocBalance('freezer')" 
                 class="w-20 p-2 text-center font-bold text-sm bg-white border border-blue-300 rounded-xl shadow-inner focus:outline-none focus:border-[#3A86FF]">
             </div>
 
@@ -552,7 +552,7 @@
                 <div class="font-bold text-xs text-purple-950">🥢 Kirim ke Kedai</div>
                 <div class="text-[11px] text-slate-500">Stok siap jual di kedai hari ini</div>
               </div>
-              <input type="number" id="allocOutletVal" min="0" value="0" oninput="checkAllocBalance()" 
+              <input type="number" id="allocOutletVal" min="0" value="0" onfocus="this.select()" oninput="checkAllocBalance('outlet')" 
                 class="w-20 p-2 text-center font-bold text-sm bg-white border border-purple-300 rounded-xl shadow-inner focus:outline-none focus:border-purple-500">
             </div>
 

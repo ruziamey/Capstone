@@ -2126,20 +2126,48 @@ async function handleSaveYieldToAllocate() {
   });
 }
 
-function checkAllocBalance() {
-  const avail = parseInt(document.getElementById('allocTargetNumber').innerText) || 0;
-  const f = Math.max(0, parseInt(document.getElementById('allocFreezerVal').value) || 0);
-  const o = Math.max(0, parseInt(document.getElementById('allocOutletVal').value) || 0);
-  const total = f + o;
+function checkAllocBalance(source = 'display') {
+  const avail = Math.max(0, parseInt(document.getElementById('allocTargetNumber')?.innerText) || 0);
+  const freezerInp = document.getElementById('allocFreezerVal');
+  const outletInp = document.getElementById('allocOutletVal');
 
-  document.getElementById('allocSumNumber').innerText = `${total} Pcs`;
+  let f = Math.max(0, parseInt(freezerInp?.value) || 0);
+  let o = Math.max(0, parseInt(outletInp?.value) || 0);
+
+  if (source === 'freezer') {
+    if (freezerInp && String(freezerInp.value).trim() !== '' && Number(freezerInp.value) < 0) {
+      freezerInp.value = 0;
+    }
+    if (f > avail) {
+      f = avail;
+      if (freezerInp) freezerInp.value = f;
+    }
+    o = Math.max(0, avail - f);
+    if (outletInp) outletInp.value = o;
+  } else if (source === 'outlet') {
+    if (outletInp && String(outletInp.value).trim() !== '' && Number(outletInp.value) < 0) {
+      outletInp.value = 0;
+    }
+    if (o > avail) {
+      o = avail;
+      if (outletInp) outletInp.value = o;
+    }
+    f = Math.max(0, avail - o);
+    if (freezerInp) freezerInp.value = f;
+  }
+
+  const total = f + o;
+  const sumEl = document.getElementById('allocSumNumber');
+  if (sumEl) sumEl.innerText = `${total} Pcs`;
   const badge = document.getElementById('allocStatusBadge');
-  if (total === avail) {
-    badge.innerText = "(Cocok ✓)";
-    badge.className = "ml-1 text-emerald-600 font-bold";
-  } else {
-    badge.innerText = `(Selisih ${total - avail} Pcs)`;
-    badge.className = "ml-1 text-red-600 font-bold";
+  if (badge) {
+    if (total === avail) {
+      badge.innerText = "(Cocok ✓)";
+      badge.className = "ml-1 text-emerald-600 font-bold";
+    } else {
+      badge.innerText = `(Selisih ${total - avail} Pcs)`;
+      badge.className = "ml-1 text-red-600 font-bold";
+    }
   }
 }
 
