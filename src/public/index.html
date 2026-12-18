@@ -10,7 +10,8 @@
   <!-- Local self-contained Tailwind styling for 100% offline & fast rendering -->
   <script src="./vendor/tailwind.js"></script>
   <link rel="stylesheet" href="./css/style.css?v=20261211p2">
-  <script src="./js/app.js?v=20261211p2"></script>
+  <script src="./js/i18n.js?v=20261218p5"></script>
+  <script src="./js/app.js?v=20261218p6"></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col">
 
@@ -19,6 +20,13 @@
     <!-- ========================================================================= -->
     <section id="screenLogin" class="min-h-screen flex items-center justify-center p-4 sm:p-6 jeol-login-bg">
       <div id="loginShellContainer" class="max-w-4xl w-full transition-all duration-300">
+        <!-- Language Switcher Pill (Top-Right Login) -->
+        <div class="flex justify-end mb-2.5">
+          <div class="inline-flex items-center p-0.5 rounded-xl bg-white/90 border border-rose-200/80 shadow-xs text-[11px] font-black select-none" data-lang-switch data-i18n-ignore="true" role="group" aria-label="Language switcher">
+            <button type="button" data-lang-btn="en" onclick="setLanguage('en')" class="px-2.5 py-1 rounded-lg bg-[#B5212A] text-white shadow-xs transition cursor-pointer">EN</button>
+            <button type="button" data-lang-btn="id" onclick="setLanguage('id')" class="px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#0F2C59] transition cursor-pointer">ID</button>
+          </div>
+        </div>
         
         <!-- Header Brand (Tampil pada mode PIN cepat setelah perangkat aktif) -->
         <div id="loginCompactHeader" class="hidden text-center mb-6">
@@ -235,6 +243,10 @@
           <span id="kitchenOperatorBadge" class="text-xs bg-rose-50 border border-rose-200 px-2.5 py-1.5 rounded-xl font-bold text-[#B5212A] whitespace-nowrap">
             👨‍🍳 Karyawan
           </span>
+          <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 shadow-2xs text-[11px] font-black select-none" data-lang-switch data-i18n-ignore="true" role="group" aria-label="Language switcher">
+            <button type="button" data-lang-btn="en" onclick="setLanguage('en')" class="px-2 py-1 rounded-lg bg-[#B5212A] text-white shadow-xs transition cursor-pointer">EN</button>
+            <button type="button" data-lang-btn="id" onclick="setLanguage('id')" class="px-2 py-1 rounded-lg text-slate-500 hover:text-[#0F2C59] transition cursor-pointer">ID</button>
+          </div>
           <button onclick="logout()" class="px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition border border-slate-200 whitespace-nowrap">
             Keluar
           </button>
@@ -633,7 +645,7 @@
           <!-- Profil Pengguna (Owner) -->
           <div class="my-4 p-3 bg-gradient-to-br from-rose-50/80 via-amber-50/40 to-white rounded-2xl border border-rose-200/70 flex flex-col gap-2">
             <div class="min-w-0">
-              <div id="ownerUserName" class="text-xs font-black text-[#0F2C59] truncate">Owner</div>
+              <div id="ownerUserName" data-i18n-ignore="true" class="text-xs font-black text-[#0F2C59] truncate">Owner</div>
               <div class="text-[10px] text-[#B5212A] font-bold truncate">Executive • Commercial &amp; Finance</div>
             </div>
             <!-- Live Store Shift Status Pill -->
@@ -761,9 +773,10 @@
               <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <span>Shift Aktif</span>
             </span>
-            <button onclick="logout()" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-600 hover:text-[#B5212A] hover:bg-rose-50 rounded-xl transition border border-slate-200">
-              <span>Sign Out</span>
-            </button>
+            <div class="inline-flex items-center p-0.5 rounded-xl bg-slate-100 border border-slate-200 shadow-2xs text-[11px] font-black select-none" data-lang-switch data-i18n-ignore="true" role="group" aria-label="Language switcher">
+              <button type="button" data-lang-btn="en" onclick="setLanguage('en')" class="px-2.5 py-1 rounded-lg bg-[#B5212A] text-white shadow-xs transition cursor-pointer">EN</button>
+              <button type="button" data-lang-btn="id" onclick="setLanguage('id')" class="px-2.5 py-1 rounded-lg text-slate-500 hover:text-[#0F2C59] transition cursor-pointer">ID</button>
+            </div>
           </div>
         </header>
 
@@ -1342,7 +1355,7 @@
               </div>
               <div class="flex items-center gap-2 flex-wrap text-xs pt-0.5">
                 <span class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-bold border border-slate-200">
-                  Email: <span id="ownerActiveEmailText" class="text-[#0F2C59]">owner@jeolfood.id</span>
+                  Email: <span id="ownerActiveEmailText" data-i18n-ignore="true" class="text-[#0F2C59]">owner@jeolfood.id</span>
                 </span>
                 <span id="ownerPasswordStatusBadge" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-rose-100 text-[#B5212A] border border-rose-200">
                   Password Awal (Segera Ganti)
@@ -1600,7 +1613,7 @@
       <div id="randuSelectedFileBadge" class="hidden p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between">
         <div class="flex items-center gap-2 truncate">
           <span class="text-base">✓</span>
-          <span id="randuFileNameText" class="font-bold truncate">-</span>
+          <span id="randuFileNameText" data-i18n-ignore="true" class="font-bold truncate">-</span>
           <span id="randuFileSizeText" class="text-[10px] text-emerald-600 font-normal"></span>
         </div>
         <button type="button" onclick="resetRanduFileInput()" class="text-slate-500 hover:text-slate-800 text-xs px-2 py-0.5 rounded underline font-semibold">Ganti Berkas</button>

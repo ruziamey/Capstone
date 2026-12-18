@@ -47,9 +47,11 @@ function showConfirmModal(title, message, confirmLabel = 'Ya, Lanjutkan') {
       return;
     }
 
-    if (titleEl) titleEl.textContent = title || 'Konfirmasi';
-    if (msgEl) msgEl.textContent = message || 'Apakah Anda yakin ingin melanjutkan?';
-    okBtn.textContent = confirmLabel;
+    const tr = (s) => (window.jeolI18n ? window.jeolI18n.translateText(s) : s);
+    if (titleEl) titleEl.textContent = tr(title || 'Konfirmasi');
+    if (msgEl) msgEl.textContent = tr(message || 'Apakah Anda yakin ingin melanjutkan?');
+    okBtn.textContent = tr(confirmLabel);
+    cancelBtn.textContent = tr('Batal');
 
     const cleanup = (result) => {
       modal.classList.add('hidden');
@@ -100,12 +102,16 @@ async function apiFetch(url, options = {}) {
 }
 
 // Date helpers for dynamic real-time display (WIB / Asia/Jakarta)
+function getActiveLocale() {
+  return window.jeolI18n ? window.jeolI18n.getLocale() : 'en-GB';
+}
+
 function getLiveDateFull() {
-  return new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date().toLocaleDateString(getActiveLocale(), { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function getLiveDateShort() {
-  return new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date().toLocaleDateString(getActiveLocale(), { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function getLiveTimeWib() {
@@ -113,9 +119,10 @@ function getLiveTimeWib() {
 }
 
 function updateLiveDates() {
+  const locale = getActiveLocale();
   const fullDateStr = getLiveDateFull();
   const shortDateStr = getLiveDateShort();
-  const fullLongDateStr = new Date().toLocaleDateString('id-ID', {
+  const fullLongDateStr = new Date().toLocaleDateString(locale, {
     timeZone: 'Asia/Jakarta',
     weekday: 'long',
     day: 'numeric',
@@ -130,14 +137,18 @@ function updateLiveDates() {
   if (oTopDate) oTopDate.textContent = fullLongDateStr;
 
   const oDate = document.getElementById('ownerLiveDateBadge');
-  if (oDate) oDate.textContent = `Ledger Date: ${shortDateStr}`;
+  if (oDate) {
+    const prefix = window.jeolI18n ? window.jeolI18n.L('Ledger Date', 'Tanggal Neraca') : 'Ledger Date';
+    oDate.textContent = `${prefix}: ${shortDateStr}`;
+  }
 
   const cDate = document.getElementById('closeModalLiveDate');
   if (cDate) cDate.textContent = shortDateStr;
 
   const kStockBadge = document.getElementById('kitchenStockUpdatedBadge');
   if (kStockBadge) {
-    kStockBadge.textContent = `Diperbarui: Hari Ini ${getLiveTimeWib()}`;
+    const lbl = window.jeolI18n ? window.jeolI18n.L('Updated: Today', 'Diperbarui: Hari Ini') : 'Updated: Today';
+    kStockBadge.textContent = `${lbl} ${getLiveTimeWib()}`;
   }
 
   const randuFile = document.getElementById('randuFileNameText');
@@ -555,12 +566,13 @@ function showToast(title, message, type = 'success') {
 
   toast.className = `${bgStyles} shadow-2xl rounded-2xl p-4 flex items-start gap-3 pointer-events-auto transform transition-all duration-300 translate-y-[-20px] opacity-0 border border-white/20`;
 
+  const tr = (s) => (window.jeolI18n ? window.jeolI18n.translateText(s) : s);
   const icon = type === 'success' ? '✓' : (type === 'warning' ? '⚠️' : 'ℹ️');
   toast.innerHTML = `
     <div class="text-lg font-black shrink-0">${icon}</div>
     <div class="flex-1 min-w-0">
-      <div class="font-bold text-sm leading-snug">${escHtml(title)}</div>
-      ${message ? `<div class="text-xs text-white/90 mt-0.5 leading-snug">${escHtml(message)}</div>` : ''}
+      <div class="font-bold text-sm leading-snug">${escHtml(tr(title))}</div>
+      ${message ? `<div class="text-xs text-white/90 mt-0.5 leading-snug">${escHtml(tr(message))}</div>` : ''}
     </div>
   `;
 
@@ -4520,7 +4532,9 @@ function renderOwnerCalendar() {
     calViewMonth = wNow.getUTCMonth();
   }
 
-  const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const monthNames = (window.jeolI18n && window.jeolI18n.getCurrentLang() === 'id')
+    ? ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+    : ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   label.textContent = `${monthNames[calViewMonth]} ${calViewYear}`;
 
   const batchDates = new Set(batchesData.map(getBatchDateKey).filter(Boolean));
@@ -4808,7 +4822,10 @@ function drawChart(period = currentOwnerPeriod) {
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 13px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Tidak ada data produksi pada rentang tanggal yang dipilih', width / 2, height / 2);
+    const emptyMsg = window.jeolI18n
+      ? window.jeolI18n.L('No production data in the selected date range', 'Tidak ada data produksi pada rentang tanggal yang dipilih')
+      : 'No production data in the selected date range';
+    ctx.fillText(emptyMsg, width / 2, height / 2);
     ctx.textAlign = 'left';
     return;
   }
@@ -4986,7 +5003,7 @@ function getBatchDateKey(b) {
 function monthLabel(offset = 0, short = false) {
   const wNow = getWibShiftedNow();
   const d = new Date(Date.UTC(wNow.getUTCFullYear(), wNow.getUTCMonth() + offset, 15));
-  return d.toLocaleDateString('id-ID', short ? { timeZone: 'Asia/Jakarta', month: 'short' } : { timeZone: 'Asia/Jakarta', month: 'long', year: 'numeric' });
+  return d.toLocaleDateString(getActiveLocale(), short ? { timeZone: 'Asia/Jakarta', month: 'short' } : { timeZone: 'Asia/Jakarta', month: 'long', year: 'numeric' });
 }
 
 function getChartTrendData(period = currentOwnerPeriod) {
@@ -5830,6 +5847,34 @@ function stopOwnerAutoRefresh() {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && currentRole === 'owner') refreshOwnerData();
 });
+
+window.onJeolLanguageChange = function () {
+  try { updateLiveDates(); } catch {}
+  try {
+    if (currentRole === 'karyawan') {
+      renderKitchenMenuCards();
+      renderKitchenStoreState();
+      renderKitchenStockStatus();
+      renderActiveBatchesQueue();
+      if (editingBatchId) openKitchenBatchStage(editingBatchId, 'auto');
+    } else if (currentRole === 'owner') {
+      syncOwnerDateRangeUI();
+      renderOwnerCalendar();
+      renderOwnerStoreStatus();
+      renderOwnerShiftPill();
+      renderOwnerKpiCards();
+      updateCycleDOM();
+      renderOwnerBatchTable();
+      renderOwnerInventoryTable();
+      renderMultiLocationCards();
+      renderFinishedBatchStock();
+      renderMaterialLogs();
+      renderOwnerBomCards();
+      renderOwnerAnalytics();
+      drawChart(currentOwnerPeriod);
+    }
+  } catch {}
+};
 
 // Explicitly bind all UI event handlers to window
 window.showConfirmModal = showConfirmModal;
