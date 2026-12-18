@@ -751,9 +751,9 @@ async function copyRecoveryCode(elementId) {
   if (!code) return;
   await copyTextValue(
     code,
-    'Kode Disalin',
-    `Kode pemulihan ${code} berhasil disalin. Simpan di tempat aman.`,
-    'Catat Kode Pemulihan'
+    'Code Copied',
+    `Recovery code ${code} copied. Keep it in a safe place.`,
+    'Save Recovery Code'
   );
 }
 
@@ -804,14 +804,14 @@ async function handleResetPasswordWithRecovery() {
 
   if (!identifier || !recoveryCode || !newPassword) {
     if (alertEl) {
-      alertEl.textContent = 'Email / username, kode pemulihan, dan password baru wajib diisi.';
+      alertEl.textContent = 'Email / username, recovery code, and new password are required.';
       alertEl.classList.remove('hidden');
     }
     return;
   }
   if (newPassword.length < 6) {
     if (alertEl) {
-      alertEl.textContent = 'Password baru minimal 6 karakter.';
+      alertEl.textContent = 'New password must be at least 6 characters.';
       alertEl.classList.remove('hidden');
     }
     return;
@@ -828,7 +828,7 @@ async function handleResetPasswordWithRecovery() {
       const json = await res.json();
       if (!res.ok || !json.success) {
         if (alertEl) {
-          alertEl.textContent = json.message || 'Gagal mereset password. Periksa email & kode pemulihan.';
+          alertEl.textContent = json.message || 'Failed to reset password. Check your email & recovery code.';
           alertEl.classList.remove('hidden');
         }
         return;
@@ -844,7 +844,7 @@ async function handleResetPasswordWithRecovery() {
       if (codeEl) codeEl.value = '';
     } catch (err) {
       if (alertEl) {
-        alertEl.textContent = 'Tidak dapat terhubung ke server. Periksa koneksi Anda.';
+        alertEl.textContent = 'Unable to connect to the server. Please check your connection.';
         alertEl.classList.remove('hidden');
       }
     }
@@ -862,7 +862,7 @@ function finishForgotPasswordFlow() {
     loginPwEl.value = '';
     setTimeout(() => loginPwEl.focus(), 50);
   }
-  showToast('Password Direset', 'Silakan masuk menggunakan password baru Anda.', 'success');
+  showToast('Password Reset', 'Please sign in using your new password.', 'success');
 }
 
 function openForgotPinModal() {
@@ -910,14 +910,14 @@ async function handleResetOwnerPin() {
 
   if (!identifier || !password) {
     if (alertEl) {
-      alertEl.textContent = 'Email / username dan password Owner wajib diisi.';
+      alertEl.textContent = 'Owner email / username and password are required.';
       alertEl.classList.remove('hidden');
     }
     return;
   }
   if (customPin && !/^\d{4}$/.test(customPin)) {
     if (alertEl) {
-      alertEl.textContent = 'PIN baru harus tepat 4 digit angka (atau kosongkan untuk acak otomatis).';
+      alertEl.textContent = 'New PIN must be exactly 4 digits (or leave blank to auto-generate).';
       alertEl.classList.remove('hidden');
     }
     return;
@@ -939,7 +939,7 @@ async function handleResetOwnerPin() {
         showLoginScreenStep('password');
         const pwAlert = document.getElementById('loginPwAlert');
         if (pwAlert) {
-          pwAlert.textContent = json.message || 'Perangkat belum terhubung. Silakan masuk dengan Email & Password.';
+          pwAlert.textContent = json.message || 'Device not yet authorized. Please sign in with Email & Password.';
           pwAlert.classList.remove('hidden');
         }
         return;
@@ -947,7 +947,7 @@ async function handleResetOwnerPin() {
 
       if (!res.ok || !json.success || !json.generatedPin) {
         if (alertEl) {
-          alertEl.textContent = json.message || 'Gagal mereset PIN Owner. Periksa email dan password.';
+          alertEl.textContent = json.message || 'Failed to reset Owner PIN. Check your email and password.';
           alertEl.classList.remove('hidden');
         }
         return;
@@ -961,10 +961,10 @@ async function handleResetOwnerPin() {
       if (newPinEl) newPinEl.value = '';
       document.getElementById('forgotPinFormView')?.classList.add('hidden');
       document.getElementById('forgotPinSuccessView')?.classList.remove('hidden');
-      showToast('PIN Owner Direset', `PIN baru ${json.generatedPin} siap digunakan.`, 'success');
+      showToast('Owner PIN Reset', `New PIN ${json.generatedPin} is ready to use.`, 'success');
     } catch (err) {
       if (alertEl) {
-        alertEl.textContent = 'Tidak dapat terhubung ke server. Periksa koneksi Anda.';
+        alertEl.textContent = 'Unable to connect to the server. Please check your connection.';
         alertEl.classList.remove('hidden');
       }
     }
@@ -993,7 +993,7 @@ async function handlePasswordLogin() {
 
   if (!identifier || !password) {
     if (alertEl) {
-      alertEl.textContent = 'Masukkan email / username dan password terlebih dahulu.';
+      alertEl.textContent = 'Please enter your email / username and password.';
       alertEl.classList.remove('hidden');
     }
     return;
@@ -1018,17 +1018,17 @@ async function handlePasswordLogin() {
         }
         showLoginScreenStep('role');
         showToast(
-          json.persistentDevice ? 'Perangkat Diaktifkan (30 Hari)' : 'Perangkat Aktif Sementara',
-          'Pilih Owner atau Karyawan, lalu masukkan PIN 4 digit untuk masuk.',
+          json.persistentDevice ? 'Device Activated (30 Days)' : 'Device Active for This Session',
+          'Select Owner or Staff, then enter your 4-digit PIN to sign in.',
           'success'
         );
       } else if (alertEl) {
-        alertEl.textContent = json.message || 'Email / username atau password tidak sesuai.';
+        alertEl.textContent = json.message || 'Invalid email / username or password.';
         alertEl.classList.remove('hidden');
       }
     } catch (err) {
       if (alertEl) {
-        alertEl.textContent = 'Tidak dapat terhubung ke server. Periksa koneksi Anda.';
+        alertEl.textContent = 'Unable to connect to the server. Please check your connection.';
         alertEl.classList.remove('hidden');
       }
     }
@@ -1037,13 +1037,13 @@ async function handlePasswordLogin() {
 
 async function handleLockDevice() {
   const ok = await showConfirmModal(
-    'Kunci Perangkat Ini?',
-    'Perangkat ini akan dikembalikan ke layar Email & Password. Staf tidak bisa memakai PIN sampai Owner login ulang di perangkat ini.',
-    'Ya, Kunci Perangkat'
+    'Lock This Device?',
+    'This device will return to the Email & Password screen. Staff cannot use quick PIN access until an Owner signs in again.',
+    'Yes, Lock Device'
   );
   if (!ok) return;
   await logout(true, true);
-  showToast('Perangkat Dikunci', 'Akses PIN cepat pada perangkat ini telah dikunci.', 'info');
+  showToast('Device Locked', 'Quick PIN access on this device has been locked.', 'info');
 }
 
 function updateKaryawanPinNotice() {
@@ -1064,7 +1064,7 @@ function selectRoleForLogin(role) {
   const titleEl = document.getElementById('loginRoleTitle');
   if (role === 'karyawan') {
     if (titleEl) {
-      titleEl.innerText = "Karyawan";
+      titleEl.innerText = "Staff";
       titleEl.className = "text-xl font-black text-[#0F2C59]";
     }
   } else {
@@ -1109,7 +1109,7 @@ async function handlePinLogin() {
   const alertEl = document.getElementById('loginPinAlert');
   if (!/^\d{4}$/.test(pin)) {
     if (alertEl) {
-      alertEl.innerText = "Silakan masukkan 4 digit angka PIN.";
+      alertEl.innerText = "Please enter a 4-digit PIN.";
       alertEl.classList.remove('hidden');
     }
     return;
@@ -1136,28 +1136,28 @@ async function handlePinLogin() {
       showLoginScreenStep('password');
       const pwAlert = document.getElementById('loginPwAlert');
       if (pwAlert) {
-        pwAlert.textContent = json.message || 'Perangkat belum terhubung. Silakan masuk dengan Email & Password.';
+        pwAlert.textContent = json.message || 'Device not yet authorized. Please sign in with Email & Password.';
         pwAlert.classList.remove('hidden');
       }
-      showToast('Perangkat Belum Diizinkan', json.message || 'Masukkan Email & Password Owner terlebih dahulu.', 'warning');
+      showToast('Device Not Authorized', json.message || 'Please sign in with Owner Email & Password first.', 'warning');
     } else if (json.code === 'NO_KARYAWAN_PIN') {
       karyawanPinReady = false;
       updateKaryawanPinNotice();
       if (alertEl) {
-        alertEl.innerText = json.message || "Belum ada PIN Karyawan.";
+        alertEl.innerText = json.message || "No Staff PIN has been created yet.";
         alertEl.classList.remove('hidden');
       }
       if (pinInput) pinInput.value = '';
     } else {
       if (alertEl) {
-        alertEl.innerText = json.message || "PIN tidak sesuai.";
+        alertEl.innerText = json.message || "Invalid PIN.";
         alertEl.classList.remove('hidden');
       }
       if (pinInput) pinInput.value = '';
     }
   } catch (err) {
     if (alertEl) {
-      alertEl.innerText = "Tidak dapat terhubung ke server. Periksa koneksi Anda.";
+      alertEl.innerText = "Unable to connect to the server. Please check your connection.";
       alertEl.classList.remove('hidden');
     }
   }

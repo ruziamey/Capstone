@@ -24,11 +24,11 @@
         <div id="loginCompactHeader" class="hidden text-center mb-6">
           <div class="relative inline-block mb-3">
             <div class="absolute inset-0 rounded-full bg-rose-400/20 blur-xl scale-125 pointer-events-none"></div>
-            <img src="./img/jeol-logo.png?v=20261202hd" alt="Logo Jeol Food" class="relative w-24 h-24 rounded-full object-cover mx-auto shadow-xl ring-4 ring-white bg-[#b5212a]">
+            <img src="./img/jeol-logo.png?v=20261202hd" alt="Jeol Food Logo" class="relative w-24 h-24 rounded-full object-cover mx-auto shadow-xl ring-4 ring-white bg-[#b5212a]">
           </div>
           <h1 class="text-2xl font-black text-[#0F2C59] tracking-tight">JEOL FOOD INDONESIA</h1>
           <p class="inline-flex items-center gap-1.5 text-xs font-bold text-[#B5212A] bg-white/90 border border-rose-200/80 px-3 py-1 rounded-full shadow-2xs mt-1.5">
-            Pencatatan Produksi &amp; Stok Harian
+            Daily Production &amp; Stock Control
           </p>
         </div>
 
@@ -40,13 +40,13 @@
             <!-- SISI KIRI: ILUSTRASI MASKOT JEOL (Muncul saat layar Email & Password awal) -->
             <div id="loginMascotPanel" class="md:col-span-5 relative bg-gradient-to-br from-orange-400 via-amber-400 to-[#B5212A] flex items-center justify-center overflow-hidden min-h-[210px] sm:min-h-[250px] md:min-h-[470px] p-4 md:p-5 md:pb-20">
               <div class="absolute w-64 h-64 rounded-full bg-amber-200/35 blur-2xl pointer-events-none"></div>
-              <img src="./img/jeol-mascot.png?v=20261218" alt="Maskot Jeol Food" class="relative z-10 max-h-[200px] sm:max-h-[240px] md:max-h-[365px] w-auto max-w-full object-contain drop-shadow-2xl select-none">
+              <img src="./img/jeol-mascot.png?v=20261218" alt="Jeol Food Mascot" class="relative z-10 max-h-[200px] sm:max-h-[240px] md:max-h-[365px] w-auto max-w-full object-contain drop-shadow-2xl select-none">
               <div class="absolute inset-0 bg-gradient-to-t from-[#B5212A]/40 via-transparent to-transparent pointer-events-none"></div>
               <div class="hidden md:flex z-20 absolute bottom-4 left-4 right-4 bg-white/90 backdrop-blur-sm rounded-2xl px-3.5 py-2.5 items-center gap-2.5 shadow-lg border border-white/80">
                 <img src="./img/jeol-logo.png?v=20261202hd" alt="Logo" class="w-8 h-8 rounded-full object-cover shrink-0 bg-[#b5212a]">
                 <div class="min-w-0">
                   <div class="text-xs font-black text-[#0F2C59] leading-tight truncate">Jeol Smart Stock Control</div>
-                  <div class="text-[10px] text-slate-500 truncate">Sistem Internal Dapur &amp; Owner</div>
+                  <div class="text-[10px] text-slate-500 truncate">Internal Kitchen &amp; Owner System</div>
                 </div>
               </div>
             </div>
@@ -56,22 +56,21 @@
 
               <!-- STEP 0: EMAIL & PASSWORD (PERTAMA KALI DI PERANGKAT / SETELAH KUNCI) -->
               <div id="loginStepPassword" class="space-y-4 fade-in">
-                <div class="text-center mb-2">
-                  <img src="./img/jeol-logo.png?v=20261202hd" alt="Logo Jeol Food" class="w-14 h-14 rounded-full object-cover mx-auto shadow-md ring-2 ring-rose-100 bg-[#b5212a] mb-2.5">
-                  <h2 class="text-2xl font-black text-[#0F2C59] tracking-tight">Selamat Datang</h2>
-                  <p class="text-xs text-slate-500 mt-1">Masuk sekali dengan akun Owner untuk mengaktifkan perangkat ini</p>
+                <div class="text-center mb-3">
+                  <img src="./img/jeol-logo.png?v=20261202hd" alt="Jeol Food Logo" class="w-14 h-14 rounded-full object-cover mx-auto shadow-md ring-2 ring-rose-100 bg-[#b5212a] mb-2.5">
+                  <h2 class="text-2xl font-black text-[#0F2C59] tracking-tight">Welcome Back</h2>
                 </div>
 
                 <div id="loginPwAlert" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold text-center fade-in"></div>
 
                 <form onsubmit="event.preventDefault(); handlePasswordLogin();" class="space-y-3.5">
                   <div>
-                    <label for="loginEmailInput" class="sr-only">Email atau Username</label>
+                    <label for="loginEmailInput" class="sr-only">Email or Username</label>
                     <div class="relative flex items-center">
                       <span class="absolute left-3.5 text-slate-400 pointer-events-none">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
                       </span>
-                      <input type="text" id="loginEmailInput" autocomplete="username" placeholder="Email atau Username" required
+                      <input type="text" id="loginEmailInput" autocomplete="username" placeholder="Email or Username" required
                         class="touch-target w-full pl-11 pr-4 py-3 text-sm font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:border-[#B5212A] focus:bg-white transition">
                     </div>
                   </div>
@@ -84,7 +83,7 @@
                       </span>
                       <input type="password" id="loginPasswordInput" autocomplete="current-password" placeholder="Password" required
                         class="touch-target w-full pl-11 pr-12 py-3 text-sm font-semibold text-slate-800 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:border-[#B5212A] focus:bg-white transition">
-                      <button type="button" onclick="togglePasswordVisibility()" id="btnTogglePwVisibility" aria-label="Lihat atau sembunyikan password"
+                      <button type="button" onclick="togglePasswordVisibility()" id="btnTogglePwVisibility" aria-label="Show or hide password"
                         class="absolute right-3.5 text-slate-400 hover:text-slate-700 p-1 rounded-lg transition">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
                       </button>
@@ -94,37 +93,37 @@
                   <div class="flex items-center justify-between text-xs pt-0.5">
                     <label class="inline-flex items-center gap-2 cursor-pointer select-none text-slate-600 font-medium">
                       <input type="checkbox" id="rememberDeviceCheckbox" checked class="w-4 h-4 rounded accent-[#B5212A] cursor-pointer">
-                      <span>Ingat perangkat ini (30 hari)</span>
+                      <span>Remember this device (30 days)</span>
                     </label>
                     <button type="button" onclick="openForgotPasswordModal()" class="font-bold text-[#B5212A] hover:underline">
-                      Lupa password?
+                      Forgot password?
                     </button>
                   </div>
 
                   <button type="submit" id="btnPasswordLogin"
                     class="touch-target w-full bg-gradient-to-r from-[#B5212A] via-rose-600 to-amber-500 hover:from-[#9F1A22] hover:via-[#B5212A] hover:to-amber-600 text-white font-black rounded-full shadow-lg shadow-rose-900/20 transition flex items-center justify-center gap-2 text-sm py-3.5">
-                    <span>Masuk</span>
+                    <span>Sign In</span>
                     <span>→</span>
                   </button>
                 </form>
 
                 <p class="text-[11px] text-slate-400 text-center pt-1">
-                  🔒 Terlindungi untuk publik • Setelah masuk email, pilih Owner/Karyawan &amp; masukkan PIN
+                  🔒 Protected access • After signing in, select Owner/Staff &amp; enter your PIN
                 </p>
               </div>
 
               <!-- STEP 1: Pilih Peran (Karyawan vs Owner) - Setelah Perangkat Diaktifkan -->
               <div id="loginStepRole" class="hidden space-y-4 fade-in">
                 <div class="text-center mb-5">
-                  <h2 class="text-lg font-black text-[#0F2C59]">Pilih Akun untuk Masuk</h2>
-                  <p class="text-xs text-slate-500 mt-0.5">Pilih jenis akun Anda sebelum memasukkan PIN</p>
+                  <h2 class="text-lg font-black text-[#0F2C59]">Select Account</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Choose your account role before entering your PIN</p>
                 </div>
 
                 <div class="space-y-3">
                   <!-- Tombol Kartu Karyawan -->
                   <button type="button" onclick="selectRoleForLogin('karyawan')" 
                     class="card-lift touch-target w-full py-4 px-5 rounded-2xl border-2 border-blue-200 hover:border-[#3A86FF] bg-gradient-to-r from-blue-50/90 via-white to-blue-50/90 hover:shadow-md transition flex items-center justify-center text-center shadow-xs">
-                    <span class="font-black text-[#0F2C59] text-lg tracking-wide">Karyawan</span>
+                    <span class="font-black text-[#0F2C59] text-lg tracking-wide">Staff</span>
                   </button>
 
                   <!-- Tombol Kartu Owner -->
@@ -135,9 +134,9 @@
                 </div>
 
                 <div class="pt-2 flex flex-col items-center gap-2 text-[11px] text-slate-400">
-                  <span>✓ Perangkat ini sudah terhubung &amp; terpercaya</span>
+                  <span>✓ This device is trusted &amp; connected</span>
                   <button type="button" onclick="handleLockDevice()" class="text-slate-500 hover:text-[#B5212A] font-semibold underline transition">
-                    🔒 Kunci perangkat ini (wajibkan email &amp; password lagi)
+                    🔒 Lock this device (require email &amp; password again)
                   </button>
                 </div>
               </div>
@@ -147,17 +146,17 @@
                 <button type="button" onclick="backToRoleSelect()" 
                   class="text-xs font-bold text-slate-500 hover:text-[#B5212A] flex items-center gap-1.5 transition">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-                  <span>Ganti Pilihan Akun</span>
+                  <span>Switch Account</span>
                 </button>
 
                 <div class="text-center pt-2 pb-1">
-                  <h2 id="loginRoleTitle" class="text-xl font-black text-[#0F2C59]">Karyawan</h2>
-                  <p class="text-xs text-slate-500 mt-0.5">Masukkan 4 digit PIN Anda</p>
+                  <h2 id="loginRoleTitle" class="text-xl font-black text-[#0F2C59]">Staff</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">Enter your 4-digit PIN</p>
                 </div>
 
                 <!-- Notice when Owner hasn't created any Karyawan PIN yet -->
                 <div id="loginKaryawanNoPinNotice" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold text-center leading-relaxed fade-in">
-                  Belum ada PIN Karyawan. Owner harus masuk dahulu lewat pilihan <strong>Owner</strong> untuk membuatkan PIN di menu <strong>Kelola Akun &amp; PIN</strong>.
+                  No Staff PIN has been created yet. An Owner must sign in via <strong>Owner</strong> first to create a PIN in <strong>Manage Accounts &amp; PIN</strong>.
                 </div>
 
                 <!-- Error Message Alert -->
@@ -189,17 +188,17 @@
 
                 <button type="button" onclick="handlePinLogin()" 
                   class="touch-target w-full mt-2 bg-gradient-to-r from-[#B5212A] to-[#8F171F] hover:from-[#9F1A22] hover:to-[#781218] text-white font-bold rounded-2xl shadow-lg shadow-rose-900/20 transition flex items-center justify-center gap-2 text-sm">
-                  <span>Masuk Sekarang</span>
+                  <span>Sign In Now</span>
                   <span>→</span>
                 </button>
 
                 <div id="loginOwnerForgotPinWrap" class="hidden text-center pt-1">
                   <button type="button" onclick="openForgotPinModal()" class="text-xs font-bold text-[#B5212A] hover:underline">
-                    Lupa PIN Owner?
+                    Forgot Owner PIN?
                   </button>
                 </div>
                 <div id="loginKaryawanForgotPinNote" class="hidden text-center pt-1 text-[11px] text-slate-400">
-                  Lupa PIN? Silahkan hubungi Owner untuk meminta PIN.
+                  Forgot your PIN? Please contact the Owner to request your PIN.
                 </div>
               </div>
 
@@ -1876,39 +1875,39 @@
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
         <div>
-          <h3 class="font-black text-[#0F2C59] text-base">Reset Password Owner</h3>
-          <p class="text-[11px] text-slate-400">Gunakan Kode Pemulihan (Kunci Serep) yang pernah Anda simpan.</p>
+          <h3 class="font-black text-[#0F2C59] text-base">Reset Owner Password</h3>
+          <p class="text-[11px] text-slate-400">Use your saved Recovery Code (Backup Key).</p>
         </div>
-        <button type="button" onclick="closeForgotPasswordModal()" class="text-slate-400 hover:text-slate-600 p-1 font-bold text-lg" aria-label="Tutup">✕</button>
+        <button type="button" onclick="closeForgotPasswordModal()" class="text-slate-400 hover:text-slate-600 p-1 font-bold text-lg" aria-label="Close">✕</button>
       </div>
 
       <div id="forgotPwModalAlert" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"></div>
 
       <form id="forgotPwFormView" onsubmit="event.preventDefault(); handleResetPasswordWithRecovery();" class="space-y-3 text-xs">
         <div>
-          <label for="forgotEmailInput" class="block font-bold text-slate-700 mb-1">Email / Username Owner</label>
-          <input type="text" id="forgotEmailInput" maxlength="80" placeholder="Contoh: owner@jeolfood.id" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
+          <label for="forgotEmailInput" class="block font-bold text-slate-700 mb-1">Owner Email / Username</label>
+          <input type="text" id="forgotEmailInput" maxlength="80" placeholder="Example: owner@jeolfood.id" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
         </div>
         <div>
-          <label for="forgotRecoveryCodeInput" class="block font-bold text-slate-700 mb-1">Kode Pemulihan (Kunci Serep)</label>
+          <label for="forgotRecoveryCodeInput" class="block font-bold text-slate-700 mb-1">Recovery Code (Backup Key)</label>
           <input type="text" id="forgotRecoveryCodeInput" maxlength="24" placeholder="JEOL-XXXX-XXXX" required class="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold uppercase tracking-wider focus:ring-2 focus:ring-rose-400 focus:outline-none">
         </div>
         <div>
-          <label for="forgotNewPwInput" class="block font-bold text-slate-700 mb-1">Password Baru (min. 6 huruf)</label>
-          <input type="password" id="forgotNewPwInput" maxlength="100" placeholder="Buat password baru" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
+          <label for="forgotNewPwInput" class="block font-bold text-slate-700 mb-1">New Password (min. 6 characters)</label>
+          <input type="password" id="forgotNewPwInput" maxlength="100" placeholder="Create a new password" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
         </div>
 
         <label class="flex items-start gap-2 pt-1 cursor-pointer select-none text-slate-600">
           <input type="checkbox" id="forgotRevokeDevicesCheckbox" class="w-4 h-4 mt-0.5 rounded accent-[#B5212A] cursor-pointer shrink-0">
           <span>
-            <strong class="text-slate-700 block">Putuskan semua perangkat terpercaya lainnya</strong>
-            <span class="text-[11px] text-slate-400">Centang hanya jika HP/laptop sebelumnya hilang atau dicurigai disalahgunakan.</span>
+            <strong class="text-slate-700 block">Disconnect all other trusted devices</strong>
+            <span class="text-[11px] text-slate-400">Check only if a previous phone/laptop was lost or compromised.</span>
           </span>
         </label>
 
         <div class="flex items-center justify-end gap-2 pt-2">
           <button type="button" onclick="closeForgotPasswordModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">
-            Batal
+            Cancel
           </button>
           <button id="btnSubmitForgotRecovery" type="submit" class="px-4 py-2.5 bg-[#B5212A] hover:bg-[#9F1A22] text-white font-bold rounded-xl shadow-sm transition">
             Reset Password
@@ -1918,17 +1917,17 @@
 
       <div id="forgotPwSuccessView" class="hidden space-y-3 text-xs">
         <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
-          <div class="font-black text-emerald-900 text-sm">✓ Password Berhasil Direset!</div>
-          <p class="text-[11px] text-emerald-800 leading-relaxed">Kode pemulihan lama otomatis hangus. Berikut <strong>Kode Pemulihan BARU</strong> Anda — simpan sebelum melanjutkan:</p>
+          <div class="font-black text-emerald-900 text-sm">✓ Password Reset Successful!</div>
+          <p class="text-[11px] text-emerald-800 leading-relaxed">Your previous recovery code has expired. Save your <strong>NEW Recovery Code</strong> before continuing:</p>
           <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
             <code id="forgotNewRecoveryCode" class="font-mono font-black text-sm sm:text-base text-[#0F2C59] tracking-wider whitespace-nowrap select-all">JEOL-0000-0000</code>
             <button type="button" onclick="copyRecoveryCode('forgotNewRecoveryCode')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shrink-0">
-              Salin Kode
+              Copy Code
             </button>
           </div>
         </div>
         <button type="button" onclick="finishForgotPasswordFlow()" class="w-full py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#1E4E8C] text-white font-bold transition">
-          Lanjut Masuk
+          Continue to Sign In
         </button>
       </div>
     </div>
@@ -1939,56 +1938,56 @@
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
       <div class="flex items-center justify-between pb-3 border-b border-slate-100">
         <div>
-          <h3 class="font-black text-[#0F2C59] text-base">Lupa PIN Owner</h3>
-          <p class="text-[11px] text-slate-400">Verifikasi Email &amp; Password Owner untuk membuat PIN baru.</p>
+          <h3 class="font-black text-[#0F2C59] text-base">Forgot Owner PIN</h3>
+          <p class="text-[11px] text-slate-400">Verify Owner Email &amp; Password to create a new PIN.</p>
         </div>
-        <button type="button" onclick="closeForgotPinModal()" class="text-slate-400 hover:text-slate-600 p-1 font-bold text-lg" aria-label="Tutup">✕</button>
+        <button type="button" onclick="closeForgotPinModal()" class="text-slate-400 hover:text-slate-600 p-1 font-bold text-lg" aria-label="Close">✕</button>
       </div>
 
       <div id="forgotPinModalAlert" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"></div>
 
       <form id="forgotPinFormView" onsubmit="event.preventDefault(); handleResetOwnerPin();" class="space-y-3 text-xs">
         <div>
-          <label for="forgotPinEmailInput" class="block font-bold text-slate-700 mb-1">Email / Username Owner</label>
-          <input type="text" id="forgotPinEmailInput" maxlength="80" placeholder="Contoh: owner@jeolfood.id" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
+          <label for="forgotPinEmailInput" class="block font-bold text-slate-700 mb-1">Owner Email / Username</label>
+          <input type="text" id="forgotPinEmailInput" maxlength="80" placeholder="Example: owner@jeolfood.id" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
         </div>
         <div>
-          <label for="forgotPinPasswordInput" class="block font-bold text-slate-700 mb-1">Password Owner</label>
-          <input type="password" id="forgotPinPasswordInput" maxlength="100" placeholder="Masukkan password akun Owner" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
+          <label for="forgotPinPasswordInput" class="block font-bold text-slate-700 mb-1">Owner Password</label>
+          <input type="password" id="forgotPinPasswordInput" maxlength="100" placeholder="Enter your Owner password" required class="w-full p-2.5 rounded-xl border border-slate-300 font-semibold focus:ring-2 focus:ring-rose-400 focus:outline-none">
         </div>
         <div>
-          <label for="forgotPinNewInput" class="block font-bold text-slate-700 mb-1">PIN Baru 4 Digit <span class="text-slate-400 font-medium">(Opsional)</span></label>
-          <input type="text" inputmode="numeric" id="forgotPinNewInput" maxlength="4" placeholder="Contoh: 2580 (kosongkan = acak otomatis)" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 4)" class="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold tracking-[0.25em] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal text-[#0F2C59] focus:ring-2 focus:ring-rose-400 focus:outline-none">
-          <p class="text-[11px] text-slate-400 mt-1">Isi 4 angka pilihan sendiri (hindari 1234/8888/angka kembar), atau biarkan kosong untuk dibuatkan otomatis.</p>
+          <label for="forgotPinNewInput" class="block font-bold text-slate-700 mb-1">New 4-Digit PIN <span class="text-slate-400 font-medium">(Optional)</span></label>
+          <input type="text" inputmode="numeric" id="forgotPinNewInput" maxlength="4" placeholder="Example: 2580 (leave blank for auto)" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 4)" class="w-full p-2.5 rounded-xl border border-slate-300 font-mono font-bold tracking-[0.25em] placeholder:font-sans placeholder:font-medium placeholder:tracking-normal text-[#0F2C59] focus:ring-2 focus:ring-rose-400 focus:outline-none">
+          <p class="text-[11px] text-slate-400 mt-1">Enter 4 custom digits (avoid 1234/8888/repeated digits), or leave blank to generate automatically.</p>
         </div>
 
         <div class="flex items-center justify-end gap-2 pt-2">
           <button type="button" onclick="closeForgotPinModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">
-            Batal
+            Cancel
           </button>
           <button id="btnSubmitForgotPin" type="submit" class="px-4 py-2.5 bg-[#B5212A] hover:bg-[#9F1A22] text-white font-bold rounded-xl shadow-sm transition">
-            Buat PIN Baru
+            Generate New PIN
           </button>
         </div>
       </form>
 
       <div id="forgotPinSuccessView" class="hidden space-y-3 text-xs">
         <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
-          <div class="font-black text-emerald-900 text-sm">✓ PIN Owner Baru Siap Digunakan!</div>
-          <p class="text-[11px] text-emerald-800 leading-relaxed">PIN lama otomatis dinonaktifkan. Anda juga bisa melihat kembali PIN ini di menu <strong>Kelola Akun &amp; PIN</strong>.</p>
+          <div class="font-black text-emerald-900 text-sm">✓ New Owner PIN Ready!</div>
+          <p class="text-[11px] text-emerald-800 leading-relaxed">Your previous PIN has been deactivated. You can also view this PIN anytime under <strong>Manage Accounts &amp; PIN</strong>.</p>
           <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-emerald-200 rounded-xl px-3.5 py-2.5">
             <code id="forgotPinNewCode" class="font-mono font-black text-2xl text-[#0F2C59] tracking-[0.35em] select-all">0000</code>
-            <button type="button" onclick="copyTextValue(document.getElementById('forgotPinNewCode').textContent, 'PIN Disalin', 'PIN Owner baru berhasil disalin.')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shrink-0">
-              Salin PIN
+            <button type="button" onclick="copyTextValue(document.getElementById('forgotPinNewCode').textContent, 'PIN Copied', 'New Owner PIN copied to clipboard.')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shrink-0">
+              Copy PIN
             </button>
           </div>
         </div>
         <div class="flex items-center gap-2">
           <button type="button" onclick="closeForgotPinModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 transition">
-            Tutup
+            Close
           </button>
           <button type="button" onclick="finishForgotPinFlow()" class="flex-1 py-2.5 rounded-xl bg-[#0F2C59] hover:bg-[#1E4E8C] text-white font-bold transition">
-            Gunakan PIN &amp; Masuk →
+            Use PIN &amp; Sign In →
           </button>
         </div>
       </div>
