@@ -675,7 +675,16 @@
     ['Frozen reserve stock', 'Stok beku cadangan'],
     ['Ready to sell today', 'Siap jual hari ini'],
     ['Variant Total:', 'Total Varian:'],
-    ['All Variants Total:', 'Total Semua Varian:']
+    ['All Variants Total:', 'Total Semua Varian:'],
+    ['Upload Daily Randu POS Sales (CSV)', 'Upload Penjualan Harian Randu (CSV)'],
+    ['Upload daily Randu POS CSV exports to automatically sync outlet stock & daily ledger.', 'Masukkan ekspor CSV harian kasir Randu agar stok kedai & neraca harian langsung sinkron.'],
+    ['Click Here to Choose Daily Randu CSV File from Laptop / Phone', 'Klik di Sini untuk Pilih Berkas CSV Harian Randu dari Laptop / HP'],
+    ['Auto-reads Randu Sales Analysis Reports or simple CSV (Name, Qty, Revenue)', 'Otomatis membaca Laporan Analisis Penjualan Randu atau CSV sederhana (Nama, Qty, Omzet)'],
+    ['Daily Sales Preview:', 'Pratinjau Penjualan Harian:'],
+    ['Total Kitchen Stock Deduction:', 'Total Potong Stok Dapur:'],
+    ['Not in Master Recipes', 'Belum di Master Resep'],
+    ['Export Date', 'Tanggal Ekspor'],
+    ['Transactions', 'Transaksi']
   ];
 
   // Bidirectional parameterized patterns [idRegex, toEnReplacer, enRegex, toIdReplacer]
@@ -961,6 +970,24 @@
       (_, v, names) => `${v} Variants (${names})`,
       /^(\d+) Variants \((.+)\)$/,
       (_, v, names) => `${v} Varian (${names})`
+    ],
+    [
+      /^(\d+) Dapur • (\d+) Non-Produksi$/,
+      (_, p, np) => `${p} Kitchen • ${np} Non-Production`,
+      /^(\d+) Kitchen • (\d+) Non-Production$/,
+      (_, p, np) => `${p} Dapur • ${np} Non-Produksi`
+    ],
+    [
+      /^(\d+) Menu Dapur Terbaca$/,
+      (_, p) => `${p} Kitchen Menu${Number(p) === 1 ? '' : 's'} Parsed`,
+      /^(\d+) Kitchen Menu(?:s)? Parsed$/,
+      (_, p) => `${p} Menu Dapur Terbaca`
+    ],
+    [
+      /^Non-Produksi \((\d+) item — Tidak Potong Stok Dapur\)$/,
+      (_, n) => `Non-Production (${n} item${Number(n) === 1 ? '' : 's'} — Excluded from Kitchen Stock)`,
+      /^Non-Production \((\d+) item(?:s)? — Excluded from Kitchen Stock\)$/,
+      (_, n) => `Non-Produksi (${n} item — Tidak Potong Stok Dapur)`
     ],
     [
       /^(.+) \((.+)\) dibatalkan dan (\d+) bahan baku dikembalikan ke stok gudang\.$/,

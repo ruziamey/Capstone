@@ -10,8 +10,8 @@
   <!-- Local self-contained Tailwind styling for 100% offline & fast rendering -->
   <script src="./vendor/tailwind.js"></script>
   <link rel="stylesheet" href="./css/style.css?v=20261211p2">
-  <script src="./js/i18n.js?v=20261218p5"></script>
-  <script src="./js/app.js?v=20261218p6"></script>
+  <script src="./js/i18n.js?v=20261219p7"></script>
+  <script src="./js/app.js?v=20261219p7"></script>
 </head>
 <body class="text-slate-800 antialiased min-h-screen flex flex-col">
 
@@ -1614,67 +1614,72 @@
     </div>
   </div>
 
-  <!-- MODAL: IMPORT DATA PENJUALAN RANDU POS (CSV) -->
-  <div id="modalImportRandu" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 hidden">
-    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+  <!-- MODAL: IMPORT DATA PENJUALAN HARIAN RANDU POS (CSV) -->
+  <div id="modalImportRandu" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 hidden">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col gap-3.5">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100 shrink-0">
         <div class="flex items-center gap-2">
           <span class="text-xl">📥</span>
           <div>
-            <h3 class="font-bold text-slate-800 text-base">Upload Penjualan Kasir (CSV)</h3>
-            <p class="text-[11px] text-slate-500">Masukkan berkas CSV ekspor kasir Randu agar stok kedai berkurang otomatis.</p>
+            <h3 class="font-bold text-slate-800 text-base">Upload Penjualan Harian Randu (CSV)</h3>
+            <p class="text-[11px] text-slate-500">Masukkan ekspor CSV harian kasir Randu agar stok kedai &amp; neraca harian langsung sinkron.</p>
           </div>
         </div>
         <button onclick="closeImportRanduModal()" class="text-slate-400 hover:text-slate-600 text-xl font-bold">&times;</button>
       </div>
 
-      <!-- Area Upload -->
-      <input type="file" id="randuFileInput" accept=".csv,.txt" onchange="handleRanduFileSelect(event)" class="hidden">
-      
-      <div onclick="triggerRanduFileInput()" 
-        ondragover="event.preventDefault(); this.classList.add('border-indigo-500', 'bg-indigo-50/70')" 
-        ondragleave="this.classList.remove('border-indigo-500', 'bg-indigo-50/70')" 
-        ondrop="event.preventDefault(); this.classList.remove('border-indigo-500', 'bg-indigo-50/70'); handleRanduFileDrop(event)"
-        class="cursor-pointer bg-slate-50 hover:bg-indigo-50/50 border-2 border-dashed border-indigo-300 hover:border-indigo-500 rounded-2xl p-5 text-center space-y-2 transition-all group shadow-2xs">
-        <div class="w-12 h-12 bg-indigo-100 group-hover:bg-indigo-200 text-indigo-700 rounded-2xl flex items-center justify-center mx-auto text-2xl font-bold transition-transform group-hover:scale-105">
-          📁
-        </div>
-        <div class="text-xs font-bold text-slate-800 group-hover:text-indigo-900">
-          Klik di Sini untuk Pilih Berkas CSV dari Laptop / HP
-        </div>
-        <div class="text-[11px] text-slate-500">
-          Format kolom: Nama Menu, Jumlah Terjual, Total Harga (Rp)
-        </div>
-      </div>
+      <div class="overflow-y-auto space-y-3.5 pr-1 flex-1">
+        <!-- Area Upload -->
+        <input type="file" id="randuFileInput" accept=".csv,.txt" onchange="handleRanduFileSelect(event)" class="hidden">
 
-      <!-- File Status Badge -->
-      <div id="randuSelectedFileBadge" class="hidden p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between">
-        <div class="flex items-center gap-2 truncate">
-          <span class="text-base">✓</span>
-          <span id="randuFileNameText" data-i18n-ignore="true" class="font-bold truncate">-</span>
-          <span id="randuFileSizeText" class="text-[10px] text-emerald-600 font-normal"></span>
-        </div>
-        <button type="button" onclick="resetRanduFileInput()" class="text-slate-500 hover:text-slate-800 text-xs px-2 py-0.5 rounded underline font-semibold">Ganti Berkas</button>
-      </div>
-
-      <!-- Preview Data Terimpor -->
-      <div id="randuPreviewContainer" class="space-y-2 text-xs">
-        <div class="font-bold text-slate-700 flex justify-between">
-          <span>Pratinjau Penjualan:</span>
-          <span id="randuMenuCountBadge" class="text-slate-400 font-bold">Belum ada file dipilih</span>
-        </div>
-        <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-1 text-[11px]">
-          <div id="randuPreviewList" class="space-y-1 text-slate-400 text-center py-2">
-            Pilih berkas CSV penjualan di atas untuk melihat rinciannya.
+        <div onclick="triggerRanduFileInput()" 
+          ondragover="event.preventDefault(); this.classList.add('border-indigo-500', 'bg-indigo-50/70')" 
+          ondragleave="this.classList.remove('border-indigo-500', 'bg-indigo-50/70')" 
+          ondrop="event.preventDefault(); this.classList.remove('border-indigo-500', 'bg-indigo-50/70'); handleRanduFileDrop(event)"
+          class="cursor-pointer bg-slate-50 hover:bg-indigo-50/50 border-2 border-dashed border-indigo-300 hover:border-indigo-500 rounded-2xl p-4 text-center space-y-1.5 transition-all group shadow-2xs">
+          <div class="w-10 h-10 bg-indigo-100 group-hover:bg-indigo-200 text-indigo-700 rounded-2xl flex items-center justify-center mx-auto text-xl font-bold transition-transform group-hover:scale-105">
+            📁
           </div>
-          <div class="border-t border-slate-200 pt-1.5 mt-1.5 flex justify-between font-bold text-slate-800">
-            <span>Total Terjual:</span>
-            <span id="randuTotalReductionText" class="text-rose-600 font-black">0 Pcs</span>
+          <div class="text-xs font-bold text-slate-800 group-hover:text-indigo-900">
+            Klik di Sini untuk Pilih Berkas CSV Harian Randu dari Laptop / HP
+          </div>
+          <div class="text-[11px] text-slate-500">
+            Otomatis membaca Laporan Analisis Penjualan Randu atau CSV sederhana (Nama, Qty, Omzet)
           </div>
         </div>
+
+        <!-- File Status Badge -->
+        <div id="randuSelectedFileBadge" class="hidden p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 truncate">
+            <span class="text-base">✓</span>
+            <span id="randuFileNameText" data-i18n-ignore="true" class="font-bold truncate">-</span>
+            <span id="randuFileSizeText" class="text-[10px] text-emerald-600 font-normal shrink-0"></span>
+          </div>
+          <button type="button" onclick="resetRanduFileInput()" class="text-slate-500 hover:text-slate-800 text-xs px-2 py-0.5 rounded underline font-semibold shrink-0">Ganti Berkas</button>
+        </div>
+
+        <!-- Ringkasan Header Laporan Randu -->
+        <div id="randuSummaryMetrics" class="hidden grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]"></div>
+
+        <!-- Preview Data Terimpor -->
+        <div id="randuPreviewContainer" class="space-y-2 text-xs">
+          <div class="font-bold text-slate-700 flex justify-between items-center gap-2">
+            <span>Pratinjau Penjualan Harian:</span>
+            <span id="randuMenuCountBadge" class="text-slate-400 font-bold text-[11px]">Belum ada file dipilih</span>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-3 border border-slate-200 space-y-1.5 text-[11px]">
+            <div id="randuPreviewList" class="space-y-1.5 text-slate-400 text-center py-2 max-h-56 overflow-y-auto pr-1">
+              Pilih berkas CSV penjualan di atas untuk melihat rinciannya.
+            </div>
+            <div class="border-t border-slate-200 pt-2 mt-1.5 flex flex-wrap justify-between items-center gap-1 font-bold text-slate-800">
+              <span>Total Potong Stok Dapur:</span>
+              <span id="randuTotalReductionText" class="text-rose-600 font-black">0 Pcs</span>
+            </div>
+          </div>
+        </div>
       </div>
 
-      <div class="flex justify-end gap-2 text-xs pt-2">
+      <div class="flex justify-end gap-2 text-xs pt-2 border-t border-slate-100 shrink-0">
         <button onclick="closeImportRanduModal()" class="px-4 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold">Batal</button>
         <button id="btnProcessImportRandu" onclick="processImportRandu()" class="px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 shadow-md">
           ✓ Simpan Penjualan &amp; Kurangi Stok

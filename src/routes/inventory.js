@@ -30,13 +30,12 @@ inventoryRouter.post("/sample", requireAuth(["owner"]), async (c) => {
 
 inventoryRouter.post("/import-randu", requireAuth(["owner"]), async (c) => {
   try {
-    let items = null;
+    let payload = null;
     try {
-      const body = await c.req.json();
-      if (body && Array.isArray(body.items)) items = body.items;
+      payload = await c.req.json();
     } catch {}
     const user = c.get("user");
-    const result = await store.importRanduSales(items, user, c.env);
+    const result = await store.importRanduSales(payload, user, c.env);
     return c.json(result);
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);

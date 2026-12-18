@@ -2747,24 +2747,86 @@ class JeolStore {
     };
   }
 
-  // --- Outflow: Randu POS Sales Import ---
-  async importRanduSales(salesItems = null, operatorUser = null, env = null) {
+  // --- Outflow: Randu POS Daily Sales Import ---
+  async importRanduSales(payload = null, operatorUser = null, env = null) {
     await this.load(env);
-    if (!Array.isArray(salesItems) || salesItems.length === 0) {
+    const isLegacyArray = Array.isArray(payload);
+    const rawItems = isLegacyArray ? payload : (Array.isArray(payload?.items) ? payload.items : []);
+    const meta = (!isLegacyArray && payload?.meta && typeof payload.meta === "object") ? payload.meta : {};
+
+    if (!Array.isArray(rawItems) || rawItems.length === 0) {
       throw new Error("Silakan pilih berkas CSV penjualan yang berisi minimal 1 produk.");
     }
 
-    const items = salesItems.map((item) => ({
-      key: sanitizeText(item.key, 50),
-      name: sanitizeText(item.name, 80),
-      qty: Math.max(0, Math.round(Number(item.qty ?? item.qtySold) || 0)),
-      omzet: Math.max(0, Math.round(Number(item.omzet ?? item.sales) || 0))
-    }));
+    const items = rawItems.map((item) => {
+      const rawQty = Math.max(0, Math.round(Number(item.rawQty ?? item.qty ?? item.qtySold) || 0));
+      const pcsMultiplier = Math.max(1, Math.round(Number(item.pcsMultiplier) || 1));
+      const pcsQty = Math.max(0, Math.round(Number(item.pcsQty ?? item.qty ?? (rawQty * pcsMultiplier)) || 0));
+      const isProduction = item.isProduction !== false;
+      return {
+        key: sanitizeText(item.key, 60),
+        name: sanitizeText(item.name, 100),
+        category: sanitizeText(item.category, 60),
+        rawQty,
+        pcsMultiplier,
+        qty: pcsQty,
+        pcsQty,
+        omzet: Math.max(0, Math.round(Number(item.omzet ?? item.sales) || 0)),
+        isProduction,
+        isMatchedRecipe: Boolean(item.isMatchedRecipe && item.key && this.products?.[item.key])
+      };
+    });
 
-    const totalQty = items.reduce((sum, item) => sum + item.qty, 0);
-    const totalOmzet = items.reduce((sum, item) => sum + item.omzet, 0);
+    const prodItems = items.filter((i) => i.isProduction);
+    const nonProdItems = items.filter((i) => !i.isProduction);
 
-    this.cycle.keluarPenjualanRandu = totalQty;
+    const totalProductionPcs = prodItems.reduce((sum, item) => sum + item.pcsQty, 0);
+    const totalNonProdQty = nonProdItems.reduce((sum, item) => sum + item.rawQty, 0);
+    const totalOmzet = Math.max(
+      items.reduce((sum, item) => sum + item.omzet, 0),
+      Math.round(Number(meta.totalRevenue) || 0)
+    );
+    const operatorName = sanitizeText(operatorUser?.name, 60) || "Owner";
+    const cleanFilename = sanitizeText(meta.filename, 100) || "Randu_POS.csv";
+    const totalTx = Math.max(0, Math.round(Number(meta.totalTransactions) || 0));
+
+    // Aggregate by matched recipe SKU, deduct Kedai & FIFO, update daily ledger
+    const matchedTotalsByKey = new Map();
+    let matchedProductionPcs = 0;
+    let unmatchedProductionPcs = 0;
+
+    prodItems.forEach((item) => {
+      let resolvedKey = "";
+      if (item.key && this.products?.[item.key]) {
+        resolvedKey = item.key;
+      } else {
+        const lower = item.name.toLowerCase();
+        for (const prod of Object.values(this.products || {})) {
+          const pName = String(prod.name || "").toLowerCase();
+          if (lower === pName) {
+            resolvedKey = prod.key;
+            break;
+          }
+          const tokens = pName
+            .replace(/[()]/g, " ")
+            .split(/\s+/)
+            .filter((t) => t.length >= 4 && !["pempek", "super", "bulat", "satuan", "jumbo", "snack"].includes(t));
+          if (tokens.some((t) => lower.includes(t))) {
+            resolvedKey = prod.key;
+            break;
+          }
+        }
+      }
+
+      if (resolvedKey) {
+        matchedTotalsByKey.set(resolvedKey, (matchedTotalsByKey.get(resolvedKey) || 0) + item.pcsQty);
+        matchedProductionPcs += item.pcsQty;
+      } else {
+        unmatchedProductionPcs += item.pcsQty;
+      }
+    });
+
+    this.cycle.keluarPenjualanRandu = totalProductionPcs;
     this.cycle.sisaAkhirBuku = (Number(this.cycle.stokAwal) || 0) + (Number(this.cycle.masukProduksi) || 0) - this.cycle.keluarPenjualanRandu - (Number(this.cycle.keluarSampel) || 0);
     this.cycle.selisih = (Number(this.cycle.totalFisikHitung) || 0) - this.cycle.sisaAkhirBuku;
     this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
@@ -2772,32 +2834,64 @@ class JeolStore {
     const updatedBatchesMap = new Map();
     if (Array.isArray(this.cycle.productsBreakdown)) {
       this.cycle.productsBreakdown.forEach((pRow) => {
-        const matched = items.find(
-          (i) =>
-            i.key === pRow.key ||
-            (i.name && pRow.name && i.name.toLowerCase().includes(pRow.name.toLowerCase().split(" ")[0]))
-        );
-        if (matched) {
-          pRow.keluarJual = matched.qty;
+        const soldQty = matchedTotalsByKey.get(pRow.key) || 0;
+        pRow.keluarJual = soldQty;
+        if (soldQty > 0) {
           if (this.locations?.kedai_outlet?.items) {
             const kItem = findFinishedLocItem(this.locations.kedai_outlet.items, pRow.key, pRow.name);
-            if (kItem) kItem.qty = Math.max(0, (Number(kItem.qty) || 0) - matched.qty);
+            if (kItem) kItem.qty = Math.max(0, (Number(kItem.qty) || 0) - soldQty);
           }
-          const { updatedBatches } = this.deductFifoBatchStock(pRow.key, pRow.name, matched.qty, "kedai_out");
+          if (this.products?.[pRow.key]) {
+            this.products[pRow.key].currentStock = Math.max(0, (Number(this.products[pRow.key].currentStock) || 0) - soldQty);
+          }
+          const { updatedBatches } = this.deductFifoBatchStock(pRow.key, pRow.name, soldQty, "kedai_out");
           updatedBatches.forEach((b) => updatedBatchesMap.set(b.id, b));
         }
         pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + (Number(pRow.masuk) || 0) - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
       });
     }
 
-    await this.persist(env, { state: true, locations: true, updatedBatches: Array.from(updatedBatchesMap.values()) });
+    const dailyNotes = [
+      `Omzet Rp ${totalOmzet.toLocaleString("id-ID")}`,
+      `${matchedTotalsByKey.size} SKU cocok (${matchedProductionPcs} Pcs)`
+    ];
+    if (unmatchedProductionPcs > 0) dailyNotes.push(`${unmatchedProductionPcs} Pcs belum di Master Resep`);
+    if (totalNonProdQty > 0) dailyNotes.push(`${totalNonProdQty} non-produksi diabaikan dari stok`);
+
+    const logEntry = {
+      id: "LOG-POS-" + Date.now().toString().slice(-6) + randomHex(2).toUpperCase(),
+      date: getWibShortDate(),
+      time: getWibTimeStr(),
+      type: "OUTFLOW",
+      typeLabel: "🧾 Penjualan POS Randu",
+      materialName: `Sync Harian POS (${cleanFilename})`,
+      qty: totalProductionPcs,
+      unit: "Pcs",
+      location: "Stok Transit Kedai / Outlet",
+      partner: totalTx > 0 ? `Randu POS • ${totalTx} transaksi` : "Randu POS",
+      notes: dailyNotes.join(" • "),
+      operator: operatorName
+    };
+    this.materialLogs.unshift(logEntry);
+
+    await this.persist(env, {
+      state: true,
+      products: true,
+      locations: true,
+      updatedBatches: Array.from(updatedBatchesMap.values()),
+      newLog: logEntry
+    });
 
     return {
       success: true,
-      message: `Data penjualan (${totalQty} Pcs / Rp ${totalOmzet.toLocaleString("id-ID")}) berhasil diperbarui.`,
+      message: `Penjualan harian (${totalProductionPcs.toLocaleString("id-ID")} Pcs / Rp ${totalOmzet.toLocaleString("id-ID")}) berhasil disinkronkan.`,
       items,
-      totalQty,
+      totalQty: totalProductionPcs,
+      matchedProductionPcs,
+      unmatchedProductionPcs,
+      totalNonProdQty,
       totalOmzet,
+      log: logEntry,
       newCycle: this.cycle,
       locations: this.locations,
       finishedBatchStock: this.getFinishedBatchStockList()

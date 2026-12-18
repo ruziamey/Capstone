@@ -3223,8 +3223,9 @@ async function submitCloseDay() {
   });
 }
 
-// --- Import Randu Modal & CSV Processing ---
+// --- Import Randu Modal & Daily CSV Processing (Native Randu + Simple CSV) ---
 let currentRanduImportItems = [];
+let currentRanduImportMeta = {};
 let randuSelectedFile = null;
 
 function openImportRanduModal() {
@@ -3252,8 +3253,14 @@ function resetRanduFileInput() {
 
   const badge = document.getElementById('randuSelectedFileBadge');
   if (badge) badge.classList.add('hidden');
+  const metrics = document.getElementById('randuSummaryMetrics');
+  if (metrics) {
+    metrics.classList.add('hidden');
+    metrics.innerHTML = '';
+  }
 
   currentRanduImportItems = [];
+  currentRanduImportMeta = {};
   renderRanduPreview(currentRanduImportItems);
 }
 
@@ -3292,6 +3299,98 @@ function parseAndProcessRanduFile(file) {
   reader.readAsText(file);
 }
 
+function parseRanduIntQty(raw) {
+  const s = String(raw || '').replace(/^["']|["']$/g, '').trim();
+  if (!s) return 0;
+  if (/^\d{1,3}(,\d{3})+$/.test(s)) return parseInt(s.replace(/,/g, ''), 10) || 0;
+  if (/^\d{1,3}(\.\d{3})+$/.test(s)) return parseInt(s.replace(/\./g, ''), 10) || 0;
+  const cleaned = s.replace(/[^0-9]/g, '');
+  return parseInt(cleaned, 10) || 0;
+}
+
+function parseRanduCurrency(raw) {
+  const s = String(raw || '').replace(/^["']|["']$/g, '').replace(/rp/ig, '').trim();
+  if (!s) return 0;
+  if (/^\d{1,3}(\.\d{3})*(,\d+)?$/.test(s)) {
+    const normalized = s.replace(/\./g, '').replace(',', '.');
+    return Math.round(Number(normalized) || 0);
+  }
+  if (/^\d{1,3}(,\d{3})*(\.\d+)?$/.test(s)) {
+    const normalized = s.replace(/,/g, '');
+    return Math.round(Number(normalized) || 0);
+  }
+  return parseInt(s.replace(/[^0-9]/g, ''), 10) || 0;
+}
+
+function detectRanduPcsMultiplier(name, category) {
+  const lower = String(name || '').toLowerCase();
+  const catLower = String(category || '').toLowerCase();
+  const isiMatch = lower.match(/\bisi\s*(\d+)\b/i);
+  if (isiMatch) {
+    const n = parseInt(isiMatch[1], 10);
+    if (n > 0) return { multiplier: n, label: `Isi ${n}` };
+  }
+  const packMatch = lower.match(/(\d+)\s*pack\b/i);
+  if (packMatch && (catLower.includes('hamper') || lower.includes('mix'))) {
+    const packs = parseInt(packMatch[1], 10);
+    if (packs > 0) return { multiplier: packs * 4, label: `${packs} Pack (${packs * 4} Pcs)` };
+  }
+  return { multiplier: 1, label: '' };
+}
+
+function isRanduNonProductionItem(name, category) {
+  const catLower = String(category || '').toLowerCase();
+  const nameLower = String(name || '').toLowerCase();
+  if (catLower.includes('teman pempek') || catLower.includes('minuman') || catLower.includes('beverage') || catLower.includes('drink')) {
+    return true;
+  }
+  if (/^(teh pucuk|air mineral|jeruk peras|lemon tea|minuman |yakult|kerupuk|kacang)\b/i.test(nameLower)) {
+    return true;
+  }
+  return false;
+}
+
+function matchRanduProductToRecipe(name) {
+  const lower = String(name || '').toLowerCase().trim();
+  if (!lower) return { key: '', recipeName: '', isMatchedRecipe: false };
+  const recipes = Object.values(recipesData || productsData || {});
+
+  for (const r of recipes) {
+    if (lower === String(r.name || '').toLowerCase().trim()) {
+      return { key: r.key, recipeName: r.name, isMatchedRecipe: true };
+    }
+  }
+
+  const genericWords = new Set(['pempek', 'super', 'bulat', 'satuan', 'jumbo', 'snack', 'mix', 'isi', 'pack', 'dan', 'original']);
+  for (const r of recipes) {
+    const rName = String(r.name || '').toLowerCase();
+    const tokens = rName
+      .replace(/[()\/\-]/g, ' ')
+      .split(/\s+/)
+      .filter(t => t.length >= 4 && !genericWords.has(t));
+    if (tokens.some(t => lower.includes(t))) {
+      return { key: r.key, recipeName: r.name, isMatchedRecipe: true };
+    }
+  }
+
+  return { key: '', recipeName: '', isMatchedRecipe: false };
+}
+
+function getRanduItemIcon(name, category) {
+  const lower = String(name || '').toLowerCase();
+  const cat = String(category || '').toLowerCase();
+  if (isRanduNonProductionItem(name, category)) return '🥤';
+  if (cat.includes('hamper')) return '🎁';
+  if (lower.includes('batagor')) return '🥟';
+  if (lower.includes('lenjer')) return '🥖';
+  if (lower.includes('crispy')) return '✨';
+  if (lower.includes('adaan')) return '🧆';
+  if (lower.includes('selam')) return '🥚';
+  if (lower.includes('kulit')) return '🍘';
+  if (lower.includes('keju')) return '🧀';
+  return '🍱';
+}
+
 function parseRanduCsvContent(csvText, filename) {
   if (!csvText || !csvText.trim()) {
     showToast("Berkas Kosong", "Berkas CSV tidak berisi data penjualan.", "warning");
@@ -3301,66 +3400,147 @@ function parseRanduCsvContent(csvText, filename) {
   const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
   if (lines.length === 0) return;
 
+  const isNativeRandu = lines.some(l => /LAPORAN ANALISIS PENJUALAN/i.test(l)) ||
+    lines.some(l => /ANALISIS PERFORMA PRODUK|PERFORMA PRODUK TERLARIS/i.test(l));
+
   const parsedItems = [];
+  const meta = {
+    filename: filename || 'Randu_POS.csv',
+    format: isNativeRandu ? 'randu_native' : 'simple_csv',
+    reportDate: '',
+    totalTransactions: 0,
+    totalRevenue: 0,
+    totalHpp: 0,
+    netProfit: 0,
+    profitMargin: ''
+  };
 
-  function getIcon(name) {
-    const lower = name.toLowerCase();
-    if (lower.includes('batagor')) return '🥟';
-    if (lower.includes('lenjer')) return '🥖';
-    if (lower.includes('crispy')) return '✨';
-    if (lower.includes('adaan')) return '🧆';
-    return '🍱';
-  }
+  if (isNativeRandu) {
+    const delim = lines.some(l => l.includes(';')) ? ';' : ',';
+    const splitCols = (line) => line.split(delim).map(c => c.replace(/^["']|["']$/g, '').trim());
 
-  const headerLine = lines[0];
-  let delimiter = ',';
-  if (headerLine.includes(';') && !headerLine.includes(',')) delimiter = ';';
-  else if (headerLine.includes('\t')) delimiter = '\t';
+    for (let i = 0; i < Math.min(lines.length, 35); i += 1) {
+      const cols = splitCols(lines[i]);
+      const c0 = cols[0] || '';
+      const val = cols[2] || cols[1] || '';
+      if (i === 1 && /\d{2}\/\d{2}\/\d{4}/.test(c0)) meta.reportDate = c0;
+      else if (/^Total Transaksi$/i.test(c0)) meta.totalTransactions = parseRanduIntQty(val);
+      else if (/^(Total Revenue|Omset Penjualan)$/i.test(c0) && !meta.totalRevenue) meta.totalRevenue = parseRanduCurrency(val);
+      else if (/^Harga Pokok Penjualan$/i.test(c0)) meta.totalHpp = parseRanduCurrency(val);
+      else if (/^Laba Rugi Bersih$/i.test(c0)) meta.netProfit = parseRanduCurrency(val);
+      else if (/^Profit Margin/i.test(c0)) meta.profitMargin = val;
+    }
 
-  const isHeader = /produk|product|item|nama|menu|qty|jumlah|terjual/i.test(headerLine);
-  const dataRows = isHeader ? lines.slice(1) : lines;
+    let sectionIdx = lines.findIndex(l => /^ANALISIS PERFORMA PRODUK/i.test(splitCols(l)[0] || ''));
+    let sectionKind = 'full';
+    if (sectionIdx === -1) {
+      sectionIdx = lines.findIndex(l => /^PERFORMA PRODUK TERLARIS/i.test(splitCols(l)[0] || ''));
+      sectionKind = 'top';
+    }
 
-  dataRows.forEach(row => {
-    const cols = row.split(delimiter).map(c => c.replace(/^["']|["']$/g, '').trim());
-    if (cols.length >= 2) {
-      const name = cols[0];
-      const qty = parseInt(cols[1].replace(/[^0-9]/g, '')) || 0;
-      let omzet = 0;
-      if (cols.length >= 3) {
-        omzet = parseInt(cols[2].replace(/[^0-9]/g, '')) || 0;
+    if (sectionIdx !== -1) {
+      let startRow = sectionIdx + 1;
+      if (startRow < lines.length && /produk|nama produk/i.test(lines[startRow])) {
+        startRow += 1;
       }
 
-      if (name && qty > 0) {
-        const lower = name.toLowerCase();
-        let matchedKey = name.toLowerCase().replace(/\s+/g, '_');
-        Object.values(recipesData || {}).forEach(r => {
-          if (lower === r.name.toLowerCase() || lower.includes(r.key) || r.name.toLowerCase().includes(lower)) {
-            matchedKey = r.key;
-          }
-        });
-        if (!omzet) {
-          const unitPrice = Number(recipesData?.[matchedKey]?.sellingPrice) || 11000;
-          omzet = qty * unitPrice;
-        }
+      for (let i = startRow; i < lines.length; i += 1) {
+        const cols = splitCols(lines[i]);
+        const nonEmpty = cols.filter(Boolean);
+        if (nonEmpty.length === 0) break;
+        if (!/^\d+$/.test(cols[0] || '')) break;
+
+        const name = cols[1] || '';
+        const category = cols[2] || '';
+        const rawQty = parseRanduIntQty(cols[3]);
+        const omzet = sectionKind === 'full' ? parseRanduCurrency(cols[5]) : parseRanduCurrency(cols[4]);
+
+        if (!name || rawQty <= 0) continue;
+        const isNonProd = isRanduNonProductionItem(name, category);
+        const { multiplier, label: packLabel } = isNonProd
+          ? { multiplier: 1, label: '' }
+          : detectRanduPcsMultiplier(name, category);
+        const pcsQty = rawQty * multiplier;
+        const match = isNonProd
+          ? { key: '', recipeName: '', isMatchedRecipe: false }
+          : matchRanduProductToRecipe(name);
+
         parsedItems.push({
-          key: matchedKey,
+          key: match.key || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''),
+          recipeName: match.recipeName,
+          isMatchedRecipe: match.isMatchedRecipe,
+          isProduction: !isNonProd,
           name,
-          qty,
+          category,
+          rawQty,
+          pcsMultiplier: multiplier,
+          packLabel,
+          pcsQty,
+          qty: isNonProd ? rawQty : pcsQty,
           omzet,
-          icon: getIcon(name)
+          icon: getRanduItemIcon(name, category)
         });
       }
     }
-  });
+  } else {
+    const headerLine = lines[0];
+    let delimiter = ',';
+    if (headerLine.includes(';') && !headerLine.includes(',')) delimiter = ';';
+    else if (headerLine.includes('\t')) delimiter = '\t';
+
+    const isHeader = /produk|product|item|nama|menu|qty|jumlah|terjual/i.test(headerLine);
+    const dataRows = isHeader ? lines.slice(1) : lines;
+
+    dataRows.forEach(row => {
+      const cols = row.split(delimiter).map(c => c.replace(/^["']|["']$/g, '').trim());
+      if (cols.length >= 2) {
+        const name = cols[0];
+        const rawQty = parseRanduIntQty(cols[1]);
+        let omzet = cols.length >= 3 ? parseRanduCurrency(cols[2]) : 0;
+
+        if (name && rawQty > 0) {
+          const isNonProd = isRanduNonProductionItem(name, '');
+          const { multiplier, label: packLabel } = isNonProd
+            ? { multiplier: 1, label: '' }
+            : detectRanduPcsMultiplier(name, '');
+          const pcsQty = rawQty * multiplier;
+          const match = isNonProd
+            ? { key: '', recipeName: '', isMatchedRecipe: false }
+            : matchRanduProductToRecipe(name);
+          if (!omzet) {
+            const unitPrice = Number(recipesData?.[match.key]?.sellingPrice) || 11000;
+            omzet = rawQty * unitPrice;
+          }
+          parsedItems.push({
+            key: match.key || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, ''),
+            recipeName: match.recipeName,
+            isMatchedRecipe: match.isMatchedRecipe,
+            isProduction: !isNonProd,
+            name,
+            category: isNonProd ? 'Teman Pempek & Batagor' : '',
+            rawQty,
+            pcsMultiplier: multiplier,
+            packLabel,
+            pcsQty,
+            qty: isNonProd ? rawQty : pcsQty,
+            omzet,
+            icon: getRanduItemIcon(name, '')
+          });
+        }
+      }
+    });
+  }
 
   if (parsedItems.length > 0) {
     currentRanduImportItems = parsedItems;
+    currentRanduImportMeta = meta;
     renderRanduPreview(currentRanduImportItems);
     showToast("Berkas CSV Terbaca", `${parsedItems.length} menu berhasil dimuat dari ${filename}.`, "success");
   } else {
     currentRanduImportItems = [];
+    currentRanduImportMeta = {};
     renderRanduPreview([]);
-    showToast("Format CSV Tidak Dikenali", "Pastikan kolom minimal berisi: Nama Menu, Jumlah Terjual.", "warning");
+    showToast("Format CSV Tidak Dikenali", "Pastikan berkas adalah ekspor CSV Randu atau berisi: Nama Menu, Jumlah Terjual.", "warning");
   }
 }
 
@@ -3368,6 +3548,7 @@ function renderRanduPreview(items) {
   const listEl = document.getElementById('randuPreviewList');
   const countBadge = document.getElementById('randuMenuCountBadge');
   const totalText = document.getElementById('randuTotalReductionText');
+  const metricsEl = document.getElementById('randuSummaryMetrics');
   if (!listEl) return;
 
   const validItems = Array.isArray(items) ? items : [];
@@ -3375,28 +3556,103 @@ function renderRanduPreview(items) {
     listEl.innerHTML = `<div class="text-slate-400 text-center py-2">Pilih berkas CSV penjualan di atas untuk melihat rinciannya.</div>`;
     if (countBadge) countBadge.textContent = "Belum ada file dipilih";
     if (totalText) totalText.textContent = "0 Pcs";
+    if (metricsEl) {
+      metricsEl.classList.add('hidden');
+      metricsEl.innerHTML = '';
+    }
     return;
   }
 
-  let totalQty = 0;
-  let totalOmzet = 0;
+  const prodItems = validItems.filter(i => i.isProduction !== false);
+  const nonProdItems = validItems.filter(i => i.isProduction === false);
 
-  listEl.innerHTML = validItems.map(item => {
-    totalQty += Number(item.qty) || 0;
-    totalOmzet += Number(item.omzet) || 0;
+  const totalProdPcs = prodItems.reduce((s, i) => s + (Number(i.pcsQty ?? i.qty) || 0), 0);
+  const totalOmzet = Math.max(
+    validItems.reduce((s, i) => s + (Number(i.omzet) || 0), 0),
+    Number(currentRanduImportMeta?.totalRevenue) || 0
+  );
+
+  if (metricsEl) {
+    const m = currentRanduImportMeta || {};
+    if (m.format === 'randu_native' && (m.totalTransactions || m.totalRevenue || m.reportDate)) {
+      metricsEl.classList.remove('hidden');
+      metricsEl.innerHTML = `
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="text-[10px] text-slate-400 font-semibold">Tanggal Ekspor</div>
+          <div class="font-bold text-slate-800 truncate">${escHtml(m.reportDate || 'Randu POS')}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+          <div class="text-[10px] text-slate-400 font-semibold">Transaksi</div>
+          <div class="font-bold text-[#0F2C59]">${Number(m.totalTransactions || 0).toLocaleString('id-ID')} Order</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 col-span-2 sm:col-span-1">
+          <div class="text-[10px] text-emerald-700 font-semibold">Omzet${m.profitMargin ? ` • Margin ${escHtml(m.profitMargin)}` : ''}</div>
+          <div class="font-black text-emerald-800">Rp ${totalOmzet.toLocaleString('id-ID')}</div>
+        </div>
+      `;
+    } else {
+      metricsEl.classList.add('hidden');
+      metricsEl.innerHTML = '';
+    }
+  }
+
+  const renderProdRow = (item) => {
+    const pcs = Number(item.pcsQty ?? item.qty) || 0;
+    const rawQty = Number(item.rawQty ?? item.qty) || 0;
     const formattedOmzet = "Rp " + (Number(item.omzet) || 0).toLocaleString("id-ID");
+    const qtyDetail = item.pcsMultiplier > 1
+      ? `${rawQty.toLocaleString('id-ID')} pack → ${pcs.toLocaleString('id-ID')} Pcs`
+      : `${pcs.toLocaleString('id-ID')} Pcs`;
+    const matchTag = item.isMatchedRecipe
+      ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">→ ${escHtml(item.recipeName)}</span>`
+      : `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">Belum di Master Resep</span>`;
+
     return `
-      <div class="flex justify-between items-center py-0.5 text-slate-700">
-        <span>${escHtml(item.icon || '🍱')} ${escHtml(item.name)}:</span>
-        <span class="font-bold text-rose-600">${Number(item.qty) || 0} Pcs (${formattedOmzet})</span>
+      <div class="flex justify-between items-start gap-2 py-1 border-b border-slate-100 last:border-b-0 text-left text-slate-700">
+        <div class="min-w-0">
+          <div class="font-semibold text-slate-800 truncate">${escHtml(item.icon || '🍱')} ${escHtml(item.name)}</div>
+          <div class="mt-0.5">${matchTag}</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="font-bold text-rose-600">${qtyDetail}</div>
+          <div class="text-[10px] text-slate-400">${formattedOmzet}</div>
+        </div>
       </div>
     `;
-  }).join('');
+  };
 
-  if (countBadge) countBadge.textContent = `${validItems.length} Menu Terbaca`;
+  let html = prodItems.map(renderProdRow).join('');
+
+  if (nonProdItems.length > 0) {
+    const nonProdRows = nonProdItems.map(item => {
+      const formattedOmzet = "Rp " + (Number(item.omzet) || 0).toLocaleString("id-ID");
+      return `
+        <div class="flex justify-between items-center gap-2 py-0.5 text-slate-500 text-left">
+          <span class="truncate">${escHtml(item.icon || '🥤')} ${escHtml(item.name)}</span>
+          <span class="shrink-0 font-semibold">${Number(item.rawQty || 0).toLocaleString('id-ID')} item (${formattedOmzet})</span>
+        </div>
+      `;
+    }).join('');
+    html += `
+      <div class="mt-2 pt-2 border-t border-dashed border-slate-300 text-left">
+        <div class="text-[10px] font-bold text-slate-500 uppercase mb-1">
+          Non-Produksi (${nonProdItems.length} item — Tidak Potong Stok Dapur)
+        </div>
+        ${nonProdRows}
+      </div>
+    `;
+  }
+
+  listEl.innerHTML = html;
+
+  if (countBadge) {
+    countBadge.textContent = nonProdItems.length > 0
+      ? `${prodItems.length} Dapur • ${nonProdItems.length} Non-Produksi`
+      : `${prodItems.length} Menu Dapur Terbaca`;
+  }
   if (totalText) {
     const formattedTotalOmzet = "Rp " + totalOmzet.toLocaleString("id-ID");
-    totalText.textContent = `-${totalQty} Pcs (${formattedTotalOmzet})`;
+    totalText.textContent = `-${totalProdPcs.toLocaleString("id-ID")} Pcs (${formattedTotalOmzet})`;
   }
 }
 
@@ -3407,14 +3663,14 @@ async function processImportRandu() {
   }
 
   return withButtonLock('btnProcessImportRandu', async () => {
-    const totalQty = currentRanduImportItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
-    const totalOmzet = currentRanduImportItems.reduce((sum, item) => sum + (Number(item.omzet) || 0), 0);
-
     try {
       const res = await apiFetch('/api/inventory/import-randu', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: currentRanduImportItems })
+        body: JSON.stringify({
+          items: currentRanduImportItems,
+          meta: currentRanduImportMeta
+        })
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
@@ -3433,7 +3689,7 @@ async function processImportRandu() {
       renderOwnerInventoryTable();
       resetRanduFileInput();
       closeImportRanduModal();
-      showToast("Penjualan Disimpan", `Stok kedai berkurang -${totalQty} Pcs (Rp ${totalOmzet.toLocaleString("id-ID")}).`, "success");
+      showToast("Penjualan Disimpan", json.message || "Stok kedai berhasil disinkronkan.", "success");
     } catch (err) {
       showToast("Koneksi Gagal", "Tidak dapat menghubungi server.", "warning");
     }
