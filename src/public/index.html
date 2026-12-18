@@ -38,10 +38,11 @@
 
           <div id="loginGridBody" class="grid grid-cols-1 md:grid-cols-12">
             <!-- SISI KIRI: ILUSTRASI MASKOT JEOL (Muncul saat layar Email & Password awal) -->
-            <div id="loginMascotPanel" class="md:col-span-5 relative bg-gradient-to-br from-orange-400 via-amber-400 to-[#B5212A] flex items-center justify-center overflow-hidden min-h-[200px] sm:min-h-[250px] md:min-h-[470px]">
-              <img src="./img/jeol-mascot.jpg?v=20261202" alt="Maskot Jeol Food" class="w-full h-full object-cover object-center">
+            <div id="loginMascotPanel" class="md:col-span-5 relative bg-gradient-to-br from-orange-400 via-amber-400 to-[#B5212A] flex items-center justify-center overflow-hidden min-h-[210px] sm:min-h-[250px] md:min-h-[470px] p-4 md:p-5 md:pb-20">
+              <div class="absolute w-64 h-64 rounded-full bg-amber-200/35 blur-2xl pointer-events-none"></div>
+              <img src="./img/jeol-mascot.png?v=20261218" alt="Maskot Jeol Food" class="relative z-10 max-h-[200px] sm:max-h-[240px] md:max-h-[365px] w-auto max-w-full object-contain drop-shadow-2xl select-none">
               <div class="absolute inset-0 bg-gradient-to-t from-[#B5212A]/40 via-transparent to-transparent pointer-events-none"></div>
-              <div class="hidden md:flex absolute bottom-4 left-4 right-4 bg-white/90 backdrop-blur-sm rounded-2xl px-3.5 py-2.5 items-center gap-2.5 shadow-lg border border-white/80">
+              <div class="hidden md:flex z-20 absolute bottom-4 left-4 right-4 bg-white/90 backdrop-blur-sm rounded-2xl px-3.5 py-2.5 items-center gap-2.5 shadow-lg border border-white/80">
                 <img src="./img/jeol-logo.png?v=20261202hd" alt="Logo" class="w-8 h-8 rounded-full object-cover shrink-0 bg-[#b5212a]">
                 <div class="min-w-0">
                   <div class="text-xs font-black text-[#0F2C59] leading-tight truncate">Jeol Smart Stock Control</div>
