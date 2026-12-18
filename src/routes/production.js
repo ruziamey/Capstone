@@ -28,13 +28,19 @@ productionRouter.post("/open-store", async (c) => {
   }
 });
 
-// Start a batch (records authenticated operator)
+// Start a batch (records authenticated operator & deducts raw materials)
 productionRouter.post("/batch/start", async (c) => {
   try {
     const body = await c.req.json();
     const user = c.get("user");
     const batch = await store.startBatch(body, user, c.env);
-    return c.json({ success: true, batch, activeBatches: store.activeBatches });
+    return c.json({
+      success: true,
+      batch,
+      activeBatches: store.activeBatches,
+      locations: store.locations,
+      materialShortages: batch.materialShortages || []
+    });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }

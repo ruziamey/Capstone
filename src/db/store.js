@@ -94,6 +94,40 @@ function findFinishedLocItem(items, productKey, productName) {
   return items.find((i) => (i.name || "").toLowerCase().includes(kw)) || null;
 }
 
+function findRawMaterialLocationItem(locations, ingredientName) {
+  if (!locations || !ingredientName) return null;
+  const ingName = String(ingredientName).trim().toLowerCase();
+  if (!ingName) return null;
+
+  const sources = [
+    { locKey: "freezer_dapur", loc: locations.freezer_dapur },
+    { locKey: "gudang_kering", loc: locations.gudang_kering }
+  ];
+
+  for (const { locKey, loc } of sources) {
+    const items = Array.isArray(loc?.items) ? loc.items : [];
+    const exact = items.find((i) => String(i?.name || "").trim().toLowerCase() === ingName);
+    if (exact) return { locKey, locName: loc.name || locKey, item: exact };
+  }
+
+  for (const { locKey, loc } of sources) {
+    const items = Array.isArray(loc?.items) ? loc.items : [];
+    const matched = items.find((i) => {
+      const lName = String(i?.name || "").trim().toLowerCase();
+      if (!lName) return false;
+      if (ingName.includes("tenggiri") && lName.includes("tenggiri")) return true;
+      if (ingName.includes("kulit") && lName.includes("kulit")) return true;
+      if (ingName.includes("tapioka") && lName.includes("tapioka")) return true;
+      if (ingName.includes("bumbu") && lName.includes("bumbu")) return true;
+      if (ingName.includes("tahu") && lName.includes("tahu")) return true;
+      if (lName.length >= 4 && (ingName.includes(lName) || lName.includes(ingName))) return true;
+      return false;
+    });
+    if (matched) return { locKey, locName: loc.name || locKey, item: matched };
+  }
+  return null;
+}
+
 class JeolStore {
   constructor() {
     this.localLoaded = false;
@@ -723,26 +757,34 @@ class JeolStore {
       });
     }
 
-    if (dirty.newLog) {
-      const l = dirty.newLog;
-      stmts.push(
-        db.prepare("INSERT OR REPLACE INTO material_logs (id, date_str, time_str, type, type_label, material_name, qty, unit, location, partner, notes, operator_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(
-            l.id,
-            l.date,
-            l.time,
-            l.type,
-            l.typeLabel,
-            l.materialName,
-            l.qty,
-            l.unit,
-            l.location,
-            l.partner || "",
-            l.notes || "",
-            l.operator || "Owner",
-            nowIso
-          )
-      );
+    const logsToInsert = [];
+    if (dirty.newLog) logsToInsert.push(dirty.newLog);
+    if (Array.isArray(dirty.newLogs)) {
+      dirty.newLogs.forEach((l) => {
+        if (l) logsToInsert.push(l);
+      });
+    }
+    if (logsToInsert.length > 0) {
+      logsToInsert.forEach((l) => {
+        stmts.push(
+          db.prepare("INSERT OR REPLACE INTO material_logs (id, date_str, time_str, type, type_label, material_name, qty, unit, location, partner, notes, operator_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(
+              l.id,
+              l.date,
+              l.time,
+              l.type,
+              l.typeLabel,
+              l.materialName,
+              l.qty,
+              l.unit,
+              l.location,
+              l.partner || "",
+              l.notes || "",
+              l.operator || "Owner",
+              nowIso
+            )
+        );
+      });
     }
 
     if (stmts.length > 0) {
@@ -1960,6 +2002,67 @@ class JeolStore {
           unit: ing.unit
         }));
 
+    const operatorName = sanitizeText(operatorUser?.name, 60) || "Karyawan";
+    const materialDeductions = [];
+    const materialShortages = [];
+    const shortageLogs = [];
+
+    if (this.locations && Array.isArray(requiredIngredients)) {
+      requiredIngredients.forEach((ing) => {
+        const usedQty = Math.max(0, Number(Number(ing.qty).toFixed(2)) || 0);
+        if (usedQty <= 0) return;
+        const matched = findRawMaterialLocationItem(this.locations, ing.name);
+        if (!matched || !matched.item) return;
+
+        const beforeQty = Math.max(0, Number(Number(matched.item.qty).toFixed(2)) || 0);
+        const deductedQty = Number(Math.min(beforeQty, usedQty).toFixed(2));
+        const afterQty = Math.max(0, Number((beforeQty - deductedQty).toFixed(2)));
+        const shortageQty = Number(Math.max(0, usedQty - beforeQty).toFixed(2));
+        const unit = matched.item.unit || ing.unit || "Kg";
+
+        matched.item.qty = afterQty;
+        materialDeductions.push({
+          locKey: matched.locKey,
+          locName: matched.locName,
+          itemName: matched.item.name,
+          ingredientName: ing.name,
+          requestedQty: usedQty,
+          deductedQty,
+          shortageQty,
+          unit
+        });
+
+        if (shortageQty > 0) {
+          materialShortages.push({
+            name: matched.item.name,
+            ingredientName: ing.name,
+            requestedQty: usedQty,
+            availableBefore: beforeQty,
+            shortageQty,
+            unit,
+            location: matched.locName
+          });
+
+          const logEntry = {
+            id: "LOG-SHRT-" + Date.now().toString().slice(-6) + randomHex(2).toUpperCase(),
+            date: getWibShortDate(),
+            time: getWibTimeStr(),
+            type: "SHORTAGE",
+            typeLabel: "⚠️ Bahan Kurang",
+            materialName: matched.item.name,
+            qty: shortageQty,
+            unit,
+            location: matched.locName,
+            partner: `Dapur • ${nextBatchId}`,
+            notes: `Produksi ${prod.name} (${nextBatchId}) tetap dijalankan oleh ${operatorName}. Butuh ${usedQty} ${unit}, stok sistem ${beforeQty} ${unit} (kurang ${shortageQty} ${unit}).`,
+            operator: operatorName
+          };
+          this.materialLogs.unshift(logEntry);
+          shortageLogs.push(logEntry);
+        }
+      });
+    }
+
     const newBatch = {
       id: nextBatchId,
       batchId: nextBatchId,
@@ -1969,8 +2072,11 @@ class JeolStore {
       batchNum: num,
       targetOutput: target,
       operatorId: operatorUser?.id || "",
-      operator: sanitizeText(operatorUser?.name, 60) || "Karyawan",
+      operator: operatorName,
       requiredIngredients,
+      materialsDeducted: true,
+      materialDeductions,
+      materialShortages,
       startedAt: getWibTimeStr(),
       status: "RUNNING"
     };
@@ -1978,7 +2084,11 @@ class JeolStore {
     this.activeBatches.push(newBatch);
     this.syncActiveBatchAlias();
 
-    await this.persist(env, { state: true });
+    await this.persist(env, {
+      state: true,
+      locations: materialDeductions.length > 0,
+      newLogs: shortageLogs.length > 0 ? shortageLogs : undefined
+    });
     return newBatch;
   }
 
@@ -2112,26 +2222,12 @@ class JeolStore {
         if (kItem) kItem.qty = (Number(kItem.qty) || 0) + k;
       }
 
-      if (Array.isArray(targetBatch.requiredIngredients)) {
+      if (!targetBatch.materialsDeducted && Array.isArray(targetBatch.requiredIngredients)) {
         targetBatch.requiredIngredients.forEach((ing) => {
-          const ingName = (ing.name || "").toLowerCase();
-          const usedQty = Number(ing.qty) || 0;
-          const allRaw = [
-            ...(this.locations.freezer_dapur?.items || []),
-            ...(this.locations.gudang_kering?.items || [])
-          ];
-          const matched = allRaw.find((i) => {
-            const lName = (i.name || "").toLowerCase();
-            if (lName === ingName) return true;
-            if (ingName.includes("tenggiri") && lName.includes("tenggiri")) return true;
-            if (ingName.includes("kulit") && lName.includes("kulit")) return true;
-            if (ingName.includes("tapioka") && lName.includes("tapioka")) return true;
-            if (ingName.includes("bumbu") && lName.includes("bumbu")) return true;
-            if (ingName.includes("tahu") && lName.includes("tahu")) return true;
-            return false;
-          });
-          if (matched) {
-            matched.qty = Math.max(0, Number(((Number(matched.qty) || 0) - usedQty).toFixed(2)));
+          const usedQty = Math.max(0, Number(ing.qty) || 0);
+          const matched = findRawMaterialLocationItem(this.locations, ing.name);
+          if (matched && matched.item) {
+            matched.item.qty = Math.max(0, Number(((Number(matched.item.qty) || 0) - usedQty).toFixed(2)));
           }
         });
       }
@@ -2154,12 +2250,41 @@ class JeolStore {
     await this.load(env);
     const idx = this.findActiveBatchIndex(batchId);
     const [removed] = this.activeBatches.splice(idx, 1);
+
+    const refundedMaterials = [];
+    if (this.locations && removed?.materialsDeducted && Array.isArray(removed.materialDeductions)) {
+      removed.materialDeductions.forEach((d) => {
+        const refundQty = Math.max(0, Number(Number(d.deductedQty).toFixed(2)) || 0);
+        if (refundQty <= 0) return;
+
+        let targetItem = null;
+        const locItems = this.locations?.[d.locKey]?.items;
+        if (Array.isArray(locItems) && d.itemName) {
+          targetItem = locItems.find((i) => String(i?.name || "").trim().toLowerCase() === String(d.itemName).trim().toLowerCase()) || null;
+        }
+        if (!targetItem) {
+          const fallback = findRawMaterialLocationItem(this.locations, d.itemName || d.ingredientName);
+          targetItem = fallback?.item || null;
+        }
+        if (targetItem) {
+          targetItem.qty = Number(((Number(targetItem.qty) || 0) + refundQty).toFixed(2));
+          refundedMaterials.push({
+            name: targetItem.name,
+            qty: refundQty,
+            unit: targetItem.unit || d.unit || "Kg"
+          });
+        }
+      });
+    }
+
     this.syncActiveBatchAlias();
-    await this.persist(env, { state: true });
+    await this.persist(env, { state: true, locations: refundedMaterials.length > 0 });
     return {
       cancelledBatch: removed,
       cancelledBy: sanitizeText(operatorUser?.name, 60) || "Karyawan",
-      activeBatches: this.activeBatches
+      activeBatches: this.activeBatches,
+      locations: this.locations,
+      refundedMaterials
     };
   }
 

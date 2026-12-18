@@ -273,6 +273,12 @@ async function fetchInventorySummary() {
       if (json.locations) {
         locationsData = json.locations;
         renderMultiLocationCards();
+        const existingIngInputs = document.querySelectorAll('#recipeIngredientCards .ingredient-qty-input');
+        if (existingIngInputs.length > 0) {
+          evaluateStage1MaterialStatus();
+        } else {
+          renderIngredientsList();
+        }
       }
       if (Array.isArray(json.finishedBatchStock)) {
         finishedBatchStockData = json.finishedBatchStock;
@@ -1875,6 +1881,129 @@ function updateMenuSummary() {
   if (summaryTarget) summaryTarget.innerText = `${target} Pcs`;
 }
 
+function formatStockQty(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return "0";
+  return num.toFixed(2).replace(/\.00$/, '').replace(/(\.[1-9])0$/, '$1');
+}
+
+function findRawMaterialLocationItem(locations, ingredientName) {
+  if (!locations || !ingredientName) return null;
+  const ingName = String(ingredientName).trim().toLowerCase();
+  if (!ingName) return null;
+
+  const sources = [
+    { locKey: "freezer_dapur", loc: locations.freezer_dapur },
+    { locKey: "gudang_kering", loc: locations.gudang_kering }
+  ];
+
+  for (const { locKey, loc } of sources) {
+    const items = Array.isArray(loc?.items) ? loc.items : [];
+    const exact = items.find((i) => String(i?.name || "").trim().toLowerCase() === ingName);
+    if (exact) return { locKey, locName: loc.name || locKey, item: exact };
+  }
+
+  for (const { locKey, loc } of sources) {
+    const items = Array.isArray(loc?.items) ? loc.items : [];
+    const matched = items.find((i) => {
+      const lName = String(i?.name || "").trim().toLowerCase();
+      if (!lName) return false;
+      if (ingName.includes("tenggiri") && lName.includes("tenggiri")) return true;
+      if (ingName.includes("kulit") && lName.includes("kulit")) return true;
+      if (ingName.includes("tapioka") && lName.includes("tapioka")) return true;
+      if (ingName.includes("bumbu") && lName.includes("bumbu")) return true;
+      if (ingName.includes("tahu") && lName.includes("tahu")) return true;
+      if (lName.length >= 4 && (ingName.includes(lName) || lName.includes(ingName))) return true;
+      return false;
+    });
+    if (matched) return { locKey, locName: loc.name || locKey, item: matched };
+  }
+  return null;
+}
+
+function evaluateStage1MaterialStatus() {
+  const inputs = document.querySelectorAll('#recipeIngredientCards .ingredient-qty-input');
+  const shortages = [];
+
+  inputs.forEach((inp) => {
+    const idx = inp.getAttribute('data-index');
+    const name = inp.getAttribute('data-name') || '';
+    const unit = inp.getAttribute('data-unit') || 'Kg';
+    const needed = Math.max(0, parseFloat(inp.value) || 0);
+    const card = document.getElementById(`ing_card_${idx}`);
+    const dot = document.getElementById(`ing_dot_${idx}`);
+    const badge = document.getElementById(`ing_stock_badge_${idx}`);
+    if (!badge) return;
+
+    if (!locationsData) {
+      badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 mt-1";
+      badge.textContent = "Memuat stok gudang...";
+      return;
+    }
+
+    const matched = findRawMaterialLocationItem(locationsData, name);
+    if (!matched || !matched.item) {
+      badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 mt-1";
+      badge.textContent = "Belum terdaftar di gudang";
+      if (card) card.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl hover:border-blue-300 transition";
+      if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-[#1E4E8C] shrink-0";
+      return;
+    }
+
+    const avail = Math.max(0, Number(matched.item.qty) || 0);
+    const displayUnit = matched.item.unit || unit;
+
+    if (needed <= avail) {
+      badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 mt-1";
+      badge.textContent = `Stok: ${formatStockQty(avail)} ${displayUnit}`;
+      if (card) card.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl hover:border-blue-300 transition";
+      if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0";
+    } else {
+      const diff = Number((needed - avail).toFixed(2));
+      shortages.push({
+        name: matched.item.name,
+        ingredientName: name,
+        needed,
+        avail,
+        shortage: diff,
+        unit: displayUnit
+      });
+      badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-[#B5212A] border border-rose-200 mt-1";
+      badge.textContent = avail <= 0
+        ? `Stok Habis (0 ${displayUnit}) • Kurang ${formatStockQty(diff)} ${displayUnit}`
+        : `Stok: ${formatStockQty(avail)} ${displayUnit} • Kurang ${formatStockQty(diff)} ${displayUnit}`;
+      if (card) card.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 sm:p-3.5 bg-rose-50/60 border border-rose-200 rounded-2xl hover:border-rose-300 transition";
+      if (dot) dot.className = "w-2.5 h-2.5 rounded-full bg-[#B5212A] shrink-0";
+    }
+  });
+
+  const banner = document.getElementById('stage1MaterialWarningBanner');
+  if (banner) {
+    if (shortages.length > 0) {
+      const summaryItems = shortages
+        .map((s) => `<strong>${escHtml(s.name)}</strong> (stok ${formatStockQty(s.avail)} ${escHtml(s.unit)}, kurang ${formatStockQty(s.shortage)} ${escHtml(s.unit)})`)
+        .join(', ');
+      banner.classList.remove('hidden');
+      banner.innerHTML = `
+        <div class="flex items-start gap-2.5">
+          <span class="text-base leading-none mt-0.5 shrink-0">⚠️</span>
+          <div class="space-y-1">
+            <div class="font-bold text-[#B5212A]">Stok bahan baku di sistem belum mencukupi (${shortages.length} bahan)</div>
+            <p class="text-[11px] text-rose-900/90 leading-relaxed">
+              Kekurangan: ${summaryItems}. Tetap boleh lanjut masak jika bahan fisik tersedia di dapur; selisihnya akan otomatis dicatat untuk Owner.
+            </p>
+          </div>
+        </div>
+      `;
+    } else {
+      banner.classList.add('hidden');
+      banner.innerHTML = '';
+    }
+  }
+
+  return { shortages };
+}
+
 function renderIngredientsList() {
   const container = document.getElementById('recipeIngredientCards');
   if (!container) return;
@@ -1885,18 +2014,22 @@ function renderIngredientsList() {
   const ratio = (currentTargetPcs || standardYield) / standardYield;
 
   (menu.ingredients || []).forEach((ing, index) => {
-    const totalQty = (ing.qty * ratio).toFixed(2).replace(/\.00$/, '').replace(/(\.[1-9])0$/, '$1');
+    const totalQty = formatStockQty(ing.qty * ratio);
     const div = document.createElement('div');
-    div.className = "flex items-center justify-between p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl hover:border-blue-300 transition";
+    div.id = `ing_card_${index}`;
+    div.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl hover:border-blue-300 transition";
     div.innerHTML = `
-      <div class="flex items-center gap-2.5">
-        <span class="w-2.5 h-2.5 rounded-full bg-[#1E4E8C] shrink-0"></span>
-        <div>
-          <span class="font-bold text-xs text-slate-800">${escHtml(ing.name)}</span>
-          <span class="text-[10px] text-slate-400 block">Takaran standar: ${ing.qty} ${escHtml(ing.unit)} per ${standardYield} Pcs</span>
+      <div class="flex items-start gap-2.5 min-w-0">
+        <span id="ing_dot_${index}" class="w-2.5 h-2.5 rounded-full bg-[#1E4E8C] shrink-0 mt-1"></span>
+        <div class="min-w-0">
+          <div class="flex items-center flex-wrap gap-y-0.5">
+            <span class="font-bold text-xs text-slate-800">${escHtml(ing.name)}</span>
+          </div>
+          <span class="text-[10px] text-slate-400 block">Takaran standar: ${formatStockQty(ing.qty)} ${escHtml(ing.unit)} per ${standardYield} Pcs</span>
+          <span id="ing_stock_badge_${index}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 mt-1">Memuat stok gudang...</span>
         </div>
       </div>
-      <div class="flex items-center gap-1.5 sm:gap-2">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
         <span class="text-[11px] text-slate-500 font-semibold hidden sm:inline">Timbangan:</span>
         <input type="number" step="0.01" min="0"
           id="ing_input_${index}"
@@ -1904,12 +2037,16 @@ function renderIngredientsList() {
           data-name="${escHtml(ing.name)}"
           data-unit="${escHtml(ing.unit)}"
           value="${totalQty}"
+          onfocus="this.select()"
+          oninput="evaluateStage1MaterialStatus()"
           class="ingredient-qty-input w-20 sm:w-24 p-1.5 sm:p-2 text-right font-black text-xs sm:text-sm text-[#0F2C59] bg-white border-2 border-slate-200 focus:border-[#3A86FF] focus:bg-white rounded-xl shadow-inner transition outline-none" />
         <span class="text-xs text-slate-600 font-bold w-8 text-left">${escHtml(ing.unit)}</span>
       </div>
     `;
     container.appendChild(div);
   });
+
+  evaluateStage1MaterialStatus();
 }
 
 function getEditedIngredients() {
@@ -1943,6 +2080,18 @@ async function handleStartProduction() {
     showToast("Toko Belum Dibuka", "Silakan tekan tombol Buka Toko terlebih dahulu.", "warning");
     return;
   }
+  const { shortages } = evaluateStage1MaterialStatus();
+  if (shortages.length > 0) {
+    const details = shortages
+      .map((s) => `• ${s.name}: butuh ${formatStockQty(s.needed)} ${s.unit}, stok sistem ${formatStockQty(s.avail)} ${s.unit} (kurang ${formatStockQty(s.shortage)} ${s.unit})`)
+      .join('\n');
+    const confirmed = await showConfirmModal(
+      'Stok Bahan Baku di Sistem Kurang',
+      `${details}\n\nTetap lanjut masak dengan stok fisik di dapur? Selisih bahan akan otomatis dicatat di riwayat stok Owner.`,
+      'Tetap Lanjut Masak'
+    );
+    if (!confirmed) return;
+  }
 
   return withButtonLock('btnStartProduction', async () => {
     const target = Math.max(1, parseInt(currentTargetPcs) || 100);
@@ -1963,6 +2112,10 @@ async function handleStartProduction() {
         showToast("Gagal Mulai Masak", json.message || "Periksa kembali data batch.", "warning");
         return;
       }
+      if (json.locations) {
+        locationsData = json.locations;
+        renderMultiLocationCards();
+      }
       const nextList = Array.isArray(json.activeBatches)
         ? json.activeBatches
         : [...activeBatchesData, json.batch];
@@ -1975,10 +2128,13 @@ async function handleStartProduction() {
       renderOwnerStoreStatus();
       openKitchenStage2Running();
 
+      const hasShortage = Array.isArray(json.materialShortages) && json.materialShortages.length > 0;
       showToast(
         "Batch Mulai Dimasak",
-        `${json.batch.productName} (${json.batch.id}) sedang berjalan. Klik 'Masak Batch Baru' jika ingin menambah batch lain bersamaan.`,
-        "success"
+        hasShortage
+          ? `${json.batch.productName} (${json.batch.id}) sedang berjalan. Selisih ${json.materialShortages.length} bahan baku sudah dicatat untuk Owner.`
+          : `${json.batch.productName} (${json.batch.id}) sedang berjalan. Klik 'Masak Batch Baru' jika ingin menambah batch lain bersamaan.`,
+        hasShortage ? "warning" : "success"
       );
     } catch (err) {
       showToast("Koneksi Gagal", "Tidak dapat menghubungi server untuk memulai masak.", "warning");
@@ -1992,7 +2148,7 @@ async function handleCancelActiveBatch(batchId) {
 
   const confirmed = await showConfirmModal(
     'Batalkan Batch Aktif?',
-    `Batch "${target.productName}" (${target.id}) akan dibatalkan dari antrean berjalan dan stok bahan baku tidak akan dikurangi.`,
+    `Batch "${target.productName}" (${target.id}) akan dibatalkan dari antrean berjalan dan stok bahan baku yang sudah terpotong akan dikembalikan ke gudang.`,
     'Ya, Batalkan Batch'
   );
   if (!confirmed) return;
@@ -2009,16 +2165,28 @@ async function handleCancelActiveBatch(batchId) {
       return;
     }
 
+    if (json.locations) {
+      locationsData = json.locations;
+      renderMultiLocationCards();
+    }
     setActiveBatchesState(json.activeBatches || []);
     renderKitchenMenuCards();
     renderKitchenStoreState();
+    renderIngredientsList();
     if (activeBatchesData.length === 0) {
       returnToKitchenStage1();
     } else if (editingBatchId === target.id || !document.getElementById('stageRunning')?.classList.contains('hidden')) {
       openKitchenStage2Running();
     }
     renderOwnerStoreStatus();
-    showToast("Batch Dibatalkan", `${target.productName} (${target.id}) telah dihapus dari antrean aktif.`, "info");
+    const refundedCount = Array.isArray(json.refundedMaterials) ? json.refundedMaterials.length : 0;
+    showToast(
+      "Batch Dibatalkan",
+      refundedCount > 0
+        ? `${target.productName} (${target.id}) dibatalkan dan ${refundedCount} bahan baku dikembalikan ke stok gudang.`
+        : `${target.productName} (${target.id}) telah dihapus dari antrean aktif.`,
+      "info"
+    );
   } catch (err) {
     showToast("Koneksi Gagal", "Tidak dapat menghubungi server untuk membatalkan batch.", "warning");
   }
@@ -2808,20 +2976,32 @@ function renderMaterialLogs() {
   tbody.innerHTML = materialLogsData.map(log => {
     const isRestock = log.type === 'RESTOCK';
     const isOutflow = log.type === 'OUTFLOW';
+    const isShortage = log.type === 'SHORTAGE';
     const badge = isRestock
       ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">Bahan Masuk</span>`
+      : isShortage
+      ? `<span class="px-2.5 py-0.5 rounded-full bg-rose-100 text-[#B5212A] border border-rose-200 text-[10px] font-bold">Bahan Kurang</span>`
       : isOutflow
       ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">Keluar Lainnya</span>`
       : `<span class="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">Pindah Lokasi</span>`;
 
+    const qtyColor = isRestock
+      ? 'text-emerald-600'
+      : isShortage
+      ? 'text-[#B5212A]'
+      : isOutflow
+      ? 'text-amber-600'
+      : 'text-blue-600';
+    const qtyPrefix = isRestock ? '+' : (isOutflow || isShortage) ? '-' : '';
+
     return `
-      <tr class="hover:bg-slate-50 transition">
+      <tr class="hover:bg-slate-50 transition ${isShortage ? 'bg-rose-50/30' : ''}">
         <td class="p-3.5 font-mono font-bold text-slate-700">${escHtml(log.id)}</td>
         <td class="p-3.5 text-slate-500">${escHtml(log.date)} • ${escHtml(log.time)}</td>
         <td class="p-3.5">${badge}</td>
         <td class="p-3.5 font-bold text-[#0F2C59]">${escHtml(log.materialName)}</td>
-        <td class="p-3.5 text-center font-black ${isRestock ? 'text-emerald-600' : isOutflow ? 'text-amber-600' : 'text-blue-600'}">
-          ${isRestock ? '+' : isOutflow ? '-' : ''}${Number(log.qty) || 0} ${escHtml(log.unit || 'Kg')}
+        <td class="p-3.5 text-center font-black ${qtyColor}">
+          ${qtyPrefix}${Number(log.qty) || 0} ${escHtml(log.unit || 'Kg')}
         </td>
         <td class="p-3.5 text-slate-600">${escHtml(log.location)}</td>
         <td class="p-3.5 font-medium text-slate-700">${escHtml(log.partner || '-')}</td>
@@ -5971,6 +6151,7 @@ window.setFinishedBatchFilter = setFinishedBatchFilter;
 window.renderFinishedBatchStock = renderFinishedBatchStock;
 window.renderTransferFifoPreview = renderTransferFifoPreview;
 window.renderMaterialLogs = renderMaterialLogs;
+window.evaluateStage1MaterialStatus = evaluateStage1MaterialStatus;
 window.toggleInventoryDropdown = toggleInventoryDropdown;
 window.setOwnerInventorySubtab = setOwnerInventorySubtab;
 window.fetchAndRenderUsers = fetchAndRenderUsers;

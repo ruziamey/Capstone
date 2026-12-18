@@ -647,7 +647,12 @@
     ['Check SKU', 'Cek SKU'],
     ['No active anomalies detected in this period.', 'Tidak ada anomali aktif pada periode ini.'],
     ['No production batches in this period yet.', 'Belum ada batch produksi pada periode ini.'],
-    ['No stock movement logs yet.', 'Belum ada riwayat mutasi barang.']
+    ['No stock movement logs yet.', 'Belum ada riwayat mutasi barang.'],
+    ['Loading warehouse stock...', 'Memuat stok gudang...'],
+    ['Not tracked in warehouse', 'Belum terdaftar di gudang'],
+    ['Insufficient Raw Material in System', 'Stok Bahan Baku di Sistem Kurang'],
+    ['Continue Cooking Anyway', 'Tetap Lanjut Masak'],
+    ['Shortage', 'Bahan Kurang']
   ];
 
   // Bidirectional parameterized patterns [idRegex, toEnReplacer, enRegex, toIdReplacer]
@@ -849,10 +854,54 @@
       (_, name, id) => `${name} (${id}) berjalan. Anda bisa langsung tambah batch lain atau klik Catat Hasil saat matang.`
     ],
     [
+      /^Batch "(.+)" \((.+)\) akan dibatalkan dari antrean berjalan dan stok bahan baku yang sudah terpotong akan dikembalikan ke gudang\.$/,
+      (_, name, id) => `Batch "${name}" (${id}) will be removed from the active queue and deducted raw materials will be returned to warehouse stock.`,
+      /^Batch "(.+)" \((.+)\) will be removed from the active queue and deducted raw materials will be returned to warehouse stock\.$/,
+      (_, name, id) => `Batch "${name}" (${id}) akan dibatalkan dari antrean berjalan dan stok bahan baku yang sudah terpotong akan dikembalikan ke gudang.`
+    ],
+    [
       /^Batch "(.+)" \((.+)\) akan dibatalkan dari antrean berjalan dan stok bahan baku tidak akan dikurangi\.$/,
       (_, name, id) => `Batch "${name}" (${id}) will be removed from the active queue and raw materials will not be deducted.`,
       /^Batch "(.+)" \((.+)\) will be removed from the active queue and raw materials will not be deducted\.$/,
       (_, name, id) => `Batch "${name}" (${id}) akan dibatalkan dari antrean berjalan dan stok bahan baku tidak akan dikurangi.`
+    ],
+    [
+      /^Stok:\s*([\d.,]+)\s*(.+)$/,
+      (_, qty, rest) => {
+        const m = String(rest).match(/^(.+?)\s*•\s*Kurang\s*([\d.,]+)\s*(.+)$/);
+        if (m) return `Stock: ${qty} ${m[1]} • Short ${m[2]} ${m[3]}`;
+        return `Stock: ${qty} ${rest}`;
+      },
+      /^Stock:\s*([\d.,]+)\s*(.+)$/,
+      (_, qty, rest) => {
+        const m = String(rest).match(/^(.+?)\s*•\s*Short\s*([\d.,]+)\s*(.+)$/);
+        if (m) return `Stok: ${qty} ${m[1]} • Kurang ${m[2]} ${m[3]}`;
+        return `Stok: ${qty} ${rest}`;
+      }
+    ],
+    [
+      /^Stok Habis \(0 (.+?)\)\s*•\s*Kurang\s*([\d.,]+)\s*(.+)$/,
+      (_, u1, diff, u2) => `Out of Stock (0 ${u1}) • Short ${diff} ${u2}`,
+      /^Out of Stock \(0 (.+?)\)\s*•\s*Short\s*([\d.,]+)\s*(.+)$/,
+      (_, u1, diff, u2) => `Stok Habis (0 ${u1}) • Kurang ${diff} ${u2}`
+    ],
+    [
+      /^Stok bahan baku di sistem belum mencukupi \((\d+) bahan\)$/,
+      (_, n) => `System raw material stock is insufficient (${n} item${Number(n) === 1 ? '' : 's'})`,
+      /^System raw material stock is insufficient \((\d+) item(?:s)?\)$/,
+      (_, n) => `Stok bahan baku di sistem belum mencukupi (${n} bahan)`
+    ],
+    [
+      /^(.+) \((.+)\) sedang berjalan\. Selisih (\d+) bahan baku sudah dicatat untuk Owner\.$/,
+      (_, name, id, n) => `${name} (${id}) is running. Shortage for ${n} raw material(s) has been logged for the Owner.`,
+      /^(.+) \((.+)\) is running\. Shortage for (\d+) raw material\(s\) has been logged for the Owner\.$/,
+      (_, name, id, n) => `${name} (${id}) sedang berjalan. Selisih ${n} bahan baku sudah dicatat untuk Owner.`
+    ],
+    [
+      /^(.+) \((.+)\) dibatalkan dan (\d+) bahan baku dikembalikan ke stok gudang\.$/,
+      (_, name, id, n) => `${name} (${id}) cancelled and ${n} raw material(s) returned to warehouse stock.`,
+      /^(.+) \((.+)\) cancelled and (\d+) raw material\(s\) returned to warehouse stock\.$/,
+      (_, name, id, n) => `${name} (${id}) dibatalkan dan ${n} bahan baku dikembalikan ke stok gudang.`
     ],
     [
       /^(.+) \((.+)\) telah dihapus dari antrean aktif\.$/,
