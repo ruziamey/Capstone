@@ -40,6 +40,7 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days ("Ingat perangkat ini")
 const MAX_LOGIN_FAILS = 5;
 const LOCKOUT_MS = 2 * 60 * 1000; // 2 minutes
+const MAX_PARALLEL_ACTIVE_BATCHES = 10;
 
 function parseDeviceLabel(userAgent = "", customName = "") {
   const custom = sanitizeText(customName, 50);
@@ -117,7 +118,38 @@ class JeolStore {
     this.openedBy = null;
     this.closedAt = null;
     this.closeDayRecord = null;
+    this.activeBatches = [];
     this.activeBatch = null;
+  }
+
+  normalizeActiveBatches(rawBatches, rawSingle = null) {
+    if (Array.isArray(rawBatches)) {
+      return rawBatches.filter((b) => b && typeof b === "object");
+    }
+    if (rawSingle && typeof rawSingle === "object") {
+      return [rawSingle];
+    }
+    return [];
+  }
+
+  syncActiveBatchAlias() {
+    this.activeBatch = this.activeBatches[0] || null;
+  }
+
+  findActiveBatchIndex(batchId = null) {
+    const cleanId = sanitizeText(batchId, 60);
+    if (cleanId) {
+      const idx = this.activeBatches.findIndex((b) => b.id === cleanId || b.batchId === cleanId);
+      if (idx === -1) {
+        throw new Error("Batch aktif tidak ditemukan atau sudah selesai diproses.");
+      }
+      return idx;
+    }
+    if (this.activeBatches.length === 1) return 0;
+    if (this.activeBatches.length === 0) {
+      throw new Error("Tidak ada proses masak aktif yang sedang berjalan.");
+    }
+    throw new Error("Pilih batch aktif yang ingin diproses terlebih dahulu.");
   }
 
   // --- Unified Environment & Storage Loader ---
@@ -258,7 +290,8 @@ class JeolStore {
           if (data.openedBy !== undefined) this.openedBy = data.openedBy;
           if (data.closedAt !== undefined) this.closedAt = data.closedAt;
           if (data.closeDayRecord !== undefined) this.closeDayRecord = data.closeDayRecord;
-          if (data.activeBatch !== undefined) this.activeBatch = data.activeBatch;
+          this.activeBatches = this.normalizeActiveBatches(data.activeBatches, data.activeBatch);
+          this.syncActiveBatchAlias();
         } else {
           this.resetMemory();
         }
@@ -292,6 +325,7 @@ class JeolStore {
         openedBy: this.openedBy,
         closedAt: this.closedAt,
         closeDayRecord: this.closeDayRecord,
+        activeBatches: this.activeBatches,
         activeBatch: this.activeBatch,
         lastSavedAt: new Date().toISOString()
       };
@@ -388,7 +422,7 @@ class JeolStore {
         db.prepare("INSERT OR REPLACE INTO app_state (state_key, value_json, updated_at) VALUES (?, ?, ?)")
           .bind("cycle", JSON.stringify(emptyCycle), nowIso),
         db.prepare("INSERT OR REPLACE INTO app_state (state_key, value_json, updated_at) VALUES (?, ?, ?)")
-          .bind("shift_status", JSON.stringify({ isStoreOpened: false, openedAt: null, openedBy: null, closedAt: null, closeDayRecord: null, activeBatch: null }), nowIso)
+          .bind("shift_status", JSON.stringify({ isStoreOpened: false, openedAt: null, openedBy: null, closedAt: null, closeDayRecord: null, activeBatches: [], activeBatch: null }), nowIso)
       );
     } else {
       const ownerWithoutPw = await db.prepare("SELECT id FROM users WHERE active = 1 AND role = 'owner' AND (password_hash = '' OR email = '') LIMIT 1").first();
@@ -585,7 +619,8 @@ class JeolStore {
     this.openedBy = shift.openedBy || null;
     this.closedAt = shift.closedAt || null;
     this.closeDayRecord = shift.closeDayRecord || null;
-    this.activeBatch = shift.activeBatch || null;
+    this.activeBatches = this.normalizeActiveBatches(shift.activeBatches, shift.activeBatch);
+    this.syncActiveBatchAlias();
   }
 
   async persist(env = null, dirty = {}) {
@@ -609,6 +644,7 @@ class JeolStore {
             openedBy: this.openedBy,
             closedAt: this.closedAt,
             closeDayRecord: this.closeDayRecord,
+            activeBatches: this.activeBatches,
             activeBatch: this.activeBatch
           }), nowIso)
       );
@@ -1681,11 +1717,13 @@ class JeolStore {
 
   // --- Shift / Open & Close Day ---
   getStatus() {
+    this.syncActiveBatchAlias();
     return {
       isStoreOpened: this.isStoreOpened,
       openedAt: this.openedAt,
       openedBy: this.openedBy,
       closedAt: this.closedAt,
+      activeBatches: this.activeBatches,
       activeBatch: this.activeBatch,
       closeDayRecord: this.closeDayRecord
     };
@@ -1743,8 +1781,10 @@ class JeolStore {
 
   async closeStore(data = {}, operatorUser = null, env = null) {
     await this.load(env);
-    if (this.activeBatch) {
-      throw new Error(`Masih ada proses masak "${this.activeBatch.productName}" yang belum selesai disimpan. Selesaikan batch terlebih dahulu sebelum menutup toko.`);
+    if (this.activeBatches.length > 0) {
+      const names = this.activeBatches.slice(0, 3).map((b) => b.productName).join(", ");
+      const more = this.activeBatches.length > 3 ? `, +${this.activeBatches.length - 3} lainnya` : "";
+      throw new Error(`Masih ada ${this.activeBatches.length} batch aktif (${names}${more}) yang belum selesai disimpan. Selesaikan atau batalkan semua batch terlebih dahulu sebelum menutup toko.`);
     }
 
     const opName = sanitizeText(operatorUser?.name, 60) || "Karyawan";
@@ -1882,8 +1922,8 @@ class JeolStore {
     if (!this.isStoreOpened) {
       throw new Error("Toko belum dibuka. Silakan buka toko terlebih dahulu.");
     }
-    if (this.activeBatch) {
-      throw new Error(`Masih ada batch "${this.activeBatch.productName}" yang sedang berjalan.`);
+    if (this.activeBatches.length >= MAX_PARALLEL_ACTIVE_BATCHES) {
+      throw new Error(`Maksimal ${MAX_PARALLEL_ACTIVE_BATCHES} batch aktif dapat berjalan bersamaan. Selesaikan atau batalkan salah satu batch terlebih dahulu.`);
     }
 
     const prod = this.getProduct(productKey);
@@ -1892,13 +1932,20 @@ class JeolStore {
     const num = Math.max(1, Number(batchNum ?? batchSize) || 1);
     const target = Math.max(1, Math.round(Number(targetOutput) > 0 ? Number(targetOutput) : prod.perBatch * num));
     const todayStr = getWibDateKey();
+    const prefix = `BAT-${todayStr}-`;
 
-    const todayBatches = this.batches.filter((b) => String(b.id || "").includes(`BAT-${todayStr}-`));
-    let seq = todayBatches.length + 1;
-    let nextBatchId = `BAT-${todayStr}-${String(seq).padStart(2, "0")}`;
-    while (this.batches.some((b) => b.id === nextBatchId)) {
+    const allKnown = [...this.batches, ...this.activeBatches];
+    const maxSeq = allKnown.reduce((max, b) => {
+      const idStr = String(b?.id || "");
+      if (!idStr.startsWith(prefix)) return max;
+      const n = parseInt(idStr.slice(prefix.length), 10);
+      return Number.isFinite(n) && n > max ? n : max;
+    }, 0);
+    let seq = maxSeq + 1;
+    let nextBatchId = `${prefix}${String(seq).padStart(2, "0")}`;
+    while (allKnown.some((b) => b.id === nextBatchId)) {
       seq += 1;
-      nextBatchId = `BAT-${todayStr}-${String(seq).padStart(2, "0")}`;
+      nextBatchId = `${prefix}${String(seq).padStart(2, "0")}`;
     }
 
     const requiredIngredients = Array.isArray(ingredients) && ingredients.length > 0
@@ -1913,7 +1960,7 @@ class JeolStore {
           unit: ing.unit
         }));
 
-    this.activeBatch = {
+    const newBatch = {
       id: nextBatchId,
       batchId: nextBatchId,
       dateKey: todayStr,
@@ -1928,17 +1975,21 @@ class JeolStore {
       status: "RUNNING"
     };
 
+    this.activeBatches.push(newBatch);
+    this.syncActiveBatchAlias();
+
     await this.persist(env, { state: true });
-    return this.activeBatch;
+    return newBatch;
   }
 
-  async finishCooking({ actualOutput, rejectQty, reasonCode, customNote }, env = null) {
+  async finishCooking({ batchId, actualOutput, rejectQty, reasonCode, customNote }, env = null) {
     await this.load(env);
-    if (!this.activeBatch) throw new Error("Tidak ada proses masak aktif yang sedang berjalan.");
+    const idx = this.findActiveBatchIndex(batchId);
+    const targetBatch = this.activeBatches[idx];
 
     const actual = Math.max(0, Math.round(Number(actualOutput) || 0));
     const reject = Math.max(0, Math.round(Number(rejectQty) || 0));
-    const target = Math.max(1, Number(this.activeBatch.targetOutput) || 1);
+    const target = Math.max(1, Number(targetBatch.targetOutput) || 1);
     const yieldPct = Number(((actual / target) * 100).toFixed(1));
 
     let ragStatus = "HIJAU";
@@ -1950,51 +2001,53 @@ class JeolStore {
     let finalReason = cleanCode || (reject > 0 ? "Ada produk tidak lolos" : "Normal");
     if (cleanNote) finalReason += ` - ${cleanNote}`;
 
-    this.activeBatch.actual = actual;
-    this.activeBatch.rejectQty = reject;
-    this.activeBatch.yield = yieldPct;
-    this.activeBatch.reason = finalReason;
-    this.activeBatch.ragStatus = ragStatus;
-    this.activeBatch.status = "COOKED_WAITING_ALLOCATION";
+    targetBatch.actual = actual;
+    targetBatch.rejectQty = reject;
+    targetBatch.yield = yieldPct;
+    targetBatch.reason = finalReason;
+    targetBatch.ragStatus = ragStatus;
+    targetBatch.status = "COOKED_WAITING_ALLOCATION";
+    this.syncActiveBatchAlias();
 
     await this.persist(env, { state: true });
-    return this.activeBatch;
+    return targetBatch;
   }
 
-  async allocateStock({ toFreezer, toKedai }, env = null) {
+  async allocateStock({ batchId, toFreezer, toKedai }, env = null) {
     await this.load(env);
-    if (!this.activeBatch) throw new Error("Tidak ada batch aktif.");
+    const idx = this.findActiveBatchIndex(batchId);
+    const targetBatch = this.activeBatches[idx];
 
     const f = Math.max(0, Math.round(Number(toFreezer) || 0));
     const k = Math.max(0, Math.round(Number(toKedai) || 0));
-    const actual = Number(this.activeBatch.actual) || 0;
+    const actual = Number(targetBatch.actual) || 0;
 
     if (f + k !== actual) {
       throw new Error(`Total simpan ke Freezer + Kedai (${f + k}) harus sama dengan hasil bagus (${actual} Pcs).`);
     }
 
-    const prodDef = this.products?.[this.activeBatch.productKey];
-    const prodDateKey = this.activeBatch.dateKey || getWibDateKey();
+    const prodDef = this.products?.[targetBatch.productKey];
+    const prodDateKey = targetBatch.dateKey || getWibDateKey();
     const shelfLifeDays = Math.max(1, Math.round(Number(prodDef?.shelfLifeDays) || 30));
     const expiryDateKey = addDaysToDateKey(prodDateKey, shelfLifeDays);
 
     const completedRecord = {
-      id: this.activeBatch.id,
-      batchId: this.activeBatch.id,
+      id: targetBatch.id,
+      batchId: targetBatch.id,
       dateKey: prodDateKey,
-      time: this.activeBatch.startedAt || getWibTimeStr(),
-      operatorId: this.activeBatch.operatorId || "",
-      operator: this.activeBatch.operator || "Karyawan",
-      productKey: this.activeBatch.productKey,
-      product: this.activeBatch.productName,
-      batchNum: this.activeBatch.batchNum || 1,
-      usedBahan: (this.activeBatch.requiredIngredients || []).map((i) => `${i.qty}${i.unit} ${i.name.split(" ")[0]}`).join(", "),
-      target: this.activeBatch.targetOutput,
+      time: targetBatch.startedAt || getWibTimeStr(),
+      operatorId: targetBatch.operatorId || "",
+      operator: targetBatch.operator || "Karyawan",
+      productKey: targetBatch.productKey,
+      product: targetBatch.productName,
+      batchNum: targetBatch.batchNum || 1,
+      usedBahan: (targetBatch.requiredIngredients || []).map((i) => `${i.qty}${i.unit} ${i.name.split(" ")[0]}`).join(", "),
+      target: targetBatch.targetOutput,
       actual,
-      rejectQty: Number(this.activeBatch.rejectQty) || 0,
-      yield: this.activeBatch.yield,
-      reason: this.activeBatch.reason,
-      status: this.activeBatch.ragStatus,
+      rejectQty: Number(targetBatch.rejectQty) || 0,
+      yield: targetBatch.yield,
+      reason: targetBatch.reason,
+      status: targetBatch.ragStatus,
       allocatedFreezer: f,
       allocatedKedai: k,
       shelfLifeDays,
@@ -2014,11 +2067,11 @@ class JeolStore {
     this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
 
     if (Array.isArray(this.cycle.productsBreakdown)) {
-      let pRow = this.cycle.productsBreakdown.find((p) => p.key === this.activeBatch.productKey);
+      let pRow = this.cycle.productsBreakdown.find((p) => p.key === targetBatch.productKey);
       if (!pRow) {
         pRow = {
-          key: this.activeBatch.productKey,
-          name: this.activeBatch.productName,
+          key: targetBatch.productKey,
+          name: targetBatch.productName,
           stokAwal: 0,
           masuk: 0,
           keluarJual: 0,
@@ -2032,14 +2085,14 @@ class JeolStore {
       pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + pRow.masuk - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
     }
 
-    if (this.products[this.activeBatch.productKey]) {
-      this.products[this.activeBatch.productKey].currentStock =
-        (Number(this.products[this.activeBatch.productKey].currentStock) || 0) + k;
+    if (this.products[targetBatch.productKey]) {
+      this.products[targetBatch.productKey].currentStock =
+        (Number(this.products[targetBatch.productKey].currentStock) || 0) + k;
     }
 
     if (this.locations) {
-      const prodKey = this.activeBatch.productKey;
-      const prodName = this.activeBatch.productName;
+      const prodKey = targetBatch.productKey;
+      const prodName = targetBatch.productName;
 
       if (this.locations.freezer_produk_jadi?.items) {
         let fItem = findFinishedLocItem(this.locations.freezer_produk_jadi.items, prodKey, prodName);
@@ -2059,8 +2112,8 @@ class JeolStore {
         if (kItem) kItem.qty = (Number(kItem.qty) || 0) + k;
       }
 
-      if (Array.isArray(this.activeBatch.requiredIngredients)) {
-        this.activeBatch.requiredIngredients.forEach((ing) => {
+      if (Array.isArray(targetBatch.requiredIngredients)) {
+        targetBatch.requiredIngredients.forEach((ing) => {
           const ingName = (ing.name || "").toLowerCase();
           const usedQty = Number(ing.qty) || 0;
           const allRaw = [
@@ -2085,15 +2138,29 @@ class JeolStore {
     }
 
     const finishedBatch = {
-      ...this.activeBatch,
+      ...targetBatch,
       status: "COMPLETED",
       allocatedFreezer: f,
       allocatedKedai: k
     };
-    this.activeBatch = null;
+    this.activeBatches.splice(idx, 1);
+    this.syncActiveBatchAlias();
 
     await this.persist(env, { state: true, products: true, locations: true, newBatch: completedRecord });
     return finishedBatch;
+  }
+
+  async cancelActiveBatch({ batchId }, operatorUser = null, env = null) {
+    await this.load(env);
+    const idx = this.findActiveBatchIndex(batchId);
+    const [removed] = this.activeBatches.splice(idx, 1);
+    this.syncActiveBatchAlias();
+    await this.persist(env, { state: true });
+    return {
+      cancelledBatch: removed,
+      cancelledBy: sanitizeText(operatorUser?.name, 60) || "Karyawan",
+      activeBatches: this.activeBatches
+    };
   }
 
   // --- Inventory: Restock Raw Materials from Supplier ---

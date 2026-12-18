@@ -257,7 +257,8 @@
 
       <!-- PHASE 2: AREA KERJA SETELAH TOKO DIBUKA -->
       <div id="kStoreOpenState" class="space-y-5 hidden">
-        
+
+        <div id="kitchenWorkbench" class="space-y-5">
         <!-- Stepper Penunjuk Alur Sederhana -->
         <div class="bg-white rounded-2xl shadow-sm border border-rose-100 p-4">
           <div class="flex items-center justify-between text-xs font-bold text-slate-600 mb-2">
@@ -283,12 +284,18 @@
         <!-- STAGE 1: PILIH MENU DENGAN FILTER & ATUR TARGET -->
         <div id="stageSelectMenu" class="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 sm:p-7 space-y-6">
           
-          <div class="flex items-center gap-3">
-            <div class="w-10 h-10 rounded-2xl bg-rose-50 text-[#B5212A] border border-rose-200 flex items-center justify-center text-xl shrink-0">🍳</div>
-            <div>
-              <h3 class="text-lg font-black text-[#0F2C59]">Mau Masak Apa Hari Ini?</h3>
-              <p class="text-xs text-slate-500">Pilih menu, isi jumlah target (Pcs), dan cek takaran bahannya.</p>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-2xl bg-rose-50 text-[#B5212A] border border-rose-200 flex items-center justify-center text-xl shrink-0">🍳</div>
+              <div>
+                <h3 class="text-lg font-black text-[#0F2C59]">Mau Masak Apa Hari Ini?</h3>
+                <p class="text-xs text-slate-500">Pilih menu, isi jumlah target (Pcs), dan cek takaran bahannya.</p>
+              </div>
             </div>
+            <button type="button" id="btnViewRunningBatchesStage1" onclick="openKitchenStage2Running()"
+              class="hidden px-3.5 py-2 rounded-xl text-xs font-black bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 shadow-2xs transition flex items-center gap-1.5">
+              <span id="stage1RunningBtnText">🔥 Lihat Proses Masak (0) ➔</span>
+            </button>
           </div>
 
           <!-- KARTU SISA STOK PRODUK JADI -->
@@ -394,40 +401,44 @@
 
         </div>
 
-        <!-- STAGE 2: SEDANG MEMASAK -->
-        <div id="stageRunning" class="bg-white rounded-3xl shadow-sm border border-amber-200 border-t-4 border-t-amber-500 p-6 sm:p-10 text-center space-y-6 hidden">
-          <div class="inline-flex p-3.5 rounded-full bg-amber-100 text-amber-600 mb-2 animate-bounce">
-            <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-          </div>
-          <div>
-            <div class="flex items-center justify-center gap-2 mb-2">
-              <span class="text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800 inline-block">
-                Sedang Dimasak
-              </span>
-              <span id="stage2BatchIdBadge" class="text-xs font-mono font-bold text-[#0F2C59] bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">-</span>
+        <!-- STAGE 2: SEDANG MEMASAK (MULTI-BATCH PARALEL) -->
+        <div id="stageRunning" class="bg-white rounded-3xl shadow-sm border border-amber-200 border-t-4 border-t-amber-500 p-5 sm:p-7 space-y-5 hidden">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div class="text-left">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="text-xs font-bold text-amber-600 uppercase tracking-wider">TAHAP 2 • SEDANG MEMASAK</span>
+                <span id="stage2RunningCountBadge" class="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">0 Batch</span>
+              </div>
+              <h3 class="text-lg sm:text-xl font-black text-[#0F2C59] mt-0.5">Batch Sedang Berjalan</h3>
             </div>
-            <h3 id="runMenuName" class="text-2xl font-black text-[#0F2C59]">Batagor Super</h3>
-            <p id="runBatchInfo" class="text-xs text-slate-500 mt-1">Target: 200 Pcs</p>
+            <button type="button" id="btnBackToStage1FromRunning" onclick="returnToKitchenStage1()"
+              class="px-4 py-2.5 rounded-2xl text-xs font-black bg-[#B5212A] hover:bg-[#9F1A22] text-white shadow-sm transition flex items-center justify-center shrink-0">
+              <span>Masak Batch Baru</span>
+            </button>
           </div>
 
-          <div class="max-w-md mx-auto bg-blue-50/70 p-4 rounded-2xl border border-blue-200 text-xs text-[#0F2C59] text-center space-y-1">
-            <div class="font-bold">💡 Aman Jika Layar Tertutup</div>
-            <p class="text-slate-600">Kalau halaman ter-refresh atau keluar aplikasi saat sedang masak, Anda akan otomatis kembali ke tahap ini saat masuk lagi.</p>
+          <div id="stage2ActiveBatchesGrid" class="space-y-4">
+            <!-- Rendered dynamically by renderActiveBatchesQueue() -->
           </div>
 
-          <button onclick="handleFinishCooking()" class="touch-target max-w-md w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-2xl shadow-md transition flex items-center justify-center gap-2 mx-auto text-sm">
-            <span>✓ Masak Selesai ➔ Catat Hasil Jadi</span>
-          </button>
+          <div class="bg-blue-50/70 p-3.5 rounded-2xl border border-blue-200 text-xs text-slate-600 text-center">
+            <p>Semua batch tersimpan meski layar tertutup atau ter-refresh. Klik Masak Selesai untuk tahap berikutnya atau Masak Batch Baru untuk memasak produk lain secara bersamaan.</p>
+          </div>
         </div>
 
         <!-- STAGE 3: INPUT HASIL BAGUS & TIDAK LOLOS (REJECT) -->
         <div id="stageFinish" class="bg-white rounded-3xl shadow-sm border border-blue-200 border-t-4 border-t-[#3A86FF] p-5 sm:p-7 space-y-5 hidden">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <span class="text-xs font-bold text-[#3A86FF] uppercase tracking-wider">TAHAP 3</span>
+              <span class="text-xs font-bold text-[#3A86FF] uppercase tracking-wider">TAHAP 3 • <span id="stage3ProductLabel" class="text-[#0F2C59]">-</span></span>
               <h3 class="text-lg font-black text-[#0F2C59]">Catat Hasil Masak</h3>
             </div>
-            <span id="stage3BatchIdBadge" class="text-xs font-mono font-bold text-[#0F2C59] bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">-</span>
+            <div class="flex items-center gap-2">
+              <span id="stage3BatchIdBadge" class="text-xs font-mono font-bold text-[#0F2C59] bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">-</span>
+              <button type="button" onclick="openKitchenStage2Running()" class="text-xs font-bold text-slate-600 hover:text-[#B5212A] px-2.5 py-1 rounded-lg border border-slate-200 hover:border-rose-200 bg-slate-50 transition">
+                ← Proses Masak
+              </button>
+            </div>
           </div>
 
           <!-- 2 Kolom Input Jelas: Hasil Bagus vs Tidak Lolos / Gagal -->
@@ -507,14 +518,23 @@
 
         <!-- STAGE 4: SIMPAN KE FREEZER & KEDAI (ALOKASI) -->
         <div id="stageAllocate" class="bg-white rounded-3xl shadow-sm border border-emerald-200 border-t-4 border-t-emerald-500 p-5 sm:p-7 space-y-5 hidden">
-          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
-              <span class="text-xs font-bold text-emerald-600 uppercase tracking-wider">TAHAP 4</span>
+              <span class="text-xs font-bold text-emerald-600 uppercase tracking-wider">TAHAP 4 • <span id="stage4ProductLabel" class="text-[#0F2C59]">-</span></span>
               <h3 class="text-lg font-black text-[#0F2C59]">Simpan Produk Jadi ke Mana?</h3>
             </div>
-            <span class="text-xs bg-emerald-100 text-emerald-800 font-bold px-2.5 py-1 rounded-lg border border-emerald-200">
-              Hasil Bagus: <span id="allocTargetNumber">0</span> Pcs
-            </span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="stage4BatchIdBadge" class="text-xs font-mono font-bold text-[#0F2C59] bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">-</span>
+              <span class="text-xs bg-emerald-100 text-emerald-800 font-bold px-2.5 py-1 rounded-lg border border-emerald-200">
+                Hasil Bagus: <span id="allocTargetNumber">0</span> Pcs
+              </span>
+              <button type="button" onclick="reopenStage3ForActiveBatch()" class="text-xs font-bold text-blue-700 hover:text-blue-900 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 transition">
+                ✎ Ubah Hasil QC
+              </button>
+              <button type="button" onclick="openKitchenStage2Running()" class="text-xs font-bold text-slate-600 hover:text-[#B5212A] px-2.5 py-1 rounded-lg border border-slate-200 hover:border-rose-200 bg-slate-50 transition">
+                ← Proses Masak
+              </button>
+            </div>
           </div>
 
           <div class="space-y-3">
@@ -550,11 +570,12 @@
             <button id="btnCloseStoreAllocate" onclick="handleCloseStoreFromAllocate()" class="touch-target w-full bg-slate-100 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900 active:scale-[0.99] text-slate-700 font-semibold rounded-2xl text-xs py-2.5 px-4 flex items-center justify-center gap-1.5 border border-slate-200 transition-all">
               <span>🔒 Simpan Stok &amp; Tutup Toko Hari Ini</span>
             </button>
-            <p class="text-[11px] text-center text-slate-400">
-              💡 Setelah disimpan, stok langsung bertambah dan siap untuk masak batch berikutnya.
+            <p id="stage4HintText" class="text-[11px] text-center text-slate-400">
+              💡 Setelah disimpan, stok langsung bertambah dan siap untuk batch berikutnya.
             </p>
           </div>
         </div>
+        </div> <!-- /#kitchenWorkbench -->
 
       </div>
 

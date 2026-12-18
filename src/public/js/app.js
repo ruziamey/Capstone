@@ -9,6 +9,8 @@ let currentBatchNum = 1;
 let currentTargetPcs = 100;
 let selectedReasons = [];
 let activeBatchData = null;
+let activeBatchesData = [];
+let editingBatchId = null;
 let productsData = {};
 let cycleData = {};
 let batchesData = [];
@@ -307,9 +309,31 @@ let storeStatusData = {
   openedAt: null,
   openedBy: null,
   closedAt: null,
+  activeBatches: [],
   activeBatch: null,
   closeDayRecord: null
 };
+
+function setActiveBatchesState(list, fallbackSingle = null) {
+  let normalized = [];
+  if (Array.isArray(list)) {
+    normalized = list.filter(b => b && typeof b === 'object');
+  } else if (fallbackSingle && typeof fallbackSingle === 'object') {
+    normalized = [fallbackSingle];
+  }
+  activeBatchesData = normalized;
+  storeStatusData.activeBatches = normalized;
+  storeStatusData.activeBatch = normalized[0] || null;
+  activeBatchData = normalized[0] || null;
+  if (editingBatchId && !normalized.some(b => b.id === editingBatchId || b.batchId === editingBatchId)) {
+    editingBatchId = null;
+  }
+}
+
+function getEditingBatch() {
+  if (!editingBatchId) return null;
+  return activeBatchesData.find(b => b.id === editingBatchId || b.batchId === editingBatchId) || null;
+}
 
 async function fetchStoreStatus() {
   try {
@@ -321,9 +345,8 @@ async function fetchStoreStatus() {
         storeStatusData.openedAt = json.openedAt || null;
         storeStatusData.openedBy = json.openedBy || null;
         storeStatusData.closedAt = json.closedAt || null;
-        storeStatusData.activeBatch = json.activeBatch || null;
         storeStatusData.closeDayRecord = json.closeDayRecord || null;
-        activeBatchData = json.activeBatch || null;
+        setActiveBatchesState(json.activeBatches, json.activeBatch);
       }
     }
   } catch (err) {
@@ -374,16 +397,18 @@ function renderKitchenStoreState() {
 
   const closeBtnStage1 = document.getElementById('btnCloseStoreStage1');
   if (closeBtnStage1) {
-    if (activeBatchData) {
+    if (activeBatchesData.length > 0) {
       closeBtnStage1.disabled = true;
       closeBtnStage1.classList.add('opacity-50', 'cursor-not-allowed');
-      closeBtnStage1.title = 'Selesaikan batch aktif terlebih dahulu sebelum menutup toko';
+      closeBtnStage1.title = `Selesaikan atau batalkan ${activeBatchesData.length} batch aktif terlebih dahulu sebelum menutup toko`;
     } else {
       closeBtnStage1.disabled = false;
       closeBtnStage1.classList.remove('opacity-50', 'cursor-not-allowed');
       closeBtnStage1.title = 'Tutup toko dan simpan hitungan stok akhir';
     }
   }
+  renderActiveBatchesQueue();
+  updateCloseStoreAllocateButtonState();
 }
 
 function renderOwnerStoreStatus() {
@@ -395,12 +420,14 @@ function renderOwnerStoreStatus() {
   const openedBy = escHtml(storeStatusData.openedBy || 'Karyawan');
   const closedAt = escHtml(storeStatusData.closedAt || '-');
   const closeRec = storeStatusData.closeDayRecord;
+  const activeList = Array.isArray(storeStatusData.activeBatches) ? storeStatusData.activeBatches : [];
 
   // Update Sidebar Status Pill
   if (pill) {
     if (isOpened) {
+      const batchSuffix = activeList.length > 0 ? ` • ${activeList.length} Batch` : '';
       pill.className = "text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 flex items-center gap-1.5 border border-emerald-200 shadow-2xs";
-      pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span>Shift Aktif (${openedAt})</span>`;
+      pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span>Shift Aktif (${openedAt})${batchSuffix}</span>`;
     } else {
       const closedTime = escHtml(closeRec?.closedAt || storeStatusData.closedAt || 'Standby');
       pill.className = "text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 flex items-center gap-1.5 border border-slate-200";
@@ -411,6 +438,25 @@ function renderOwnerStoreStatus() {
   // Update Summary Tab Status Banner
   if (banner) {
     if (isOpened) {
+      const activeBadgesHtml = activeList.length > 0
+        ? `
+          <div class="mt-3 pt-3 border-t border-emerald-200/80 flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-black text-emerald-900">🔥 Sedang Berjalan di Dapur (${activeList.length} Batch):</span>
+            ${activeList.map(b => {
+              const stLabel = b.status === 'COOKED_WAITING_ALLOCATION' ? 'Siap Simpan Stok' : 'Sedang Dimasak';
+              const stCls = b.status === 'COOKED_WAITING_ALLOCATION'
+                ? 'bg-blue-100 text-blue-800 border-blue-200'
+                : 'bg-amber-100 text-amber-800 border-amber-200';
+              return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white border border-emerald-200 text-slate-800 shadow-2xs">
+                <span>${escHtml(b.productName || 'Menu')}</span>
+                <span class="text-slate-500 font-semibold">${Number(b.targetOutput) || 0} Pcs</span>
+                <span class="px-1.5 py-0.5 rounded-md text-[10px] border ${stCls}">${stLabel}</span>
+              </span>`;
+            }).join('')}
+          </div>
+        `
+        : '';
+
       banner.className = "bg-gradient-to-r from-emerald-50/90 to-teal-50/60 border border-emerald-200 rounded-3xl p-5 shadow-sm transition-all";
       banner.innerHTML = `
         <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -423,10 +469,11 @@ function renderOwnerStoreStatus() {
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <span class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white text-emerald-800 border border-emerald-200 flex items-center gap-1.5 shadow-2xs">
-              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> Production Active
+              <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> ${activeList.length > 0 ? `${activeList.length} Batch Aktif` : 'Production Active'}
             </span>
           </div>
         </div>
+        ${activeBadgesHtml}
       `;
     } else if (closeRec) {
       const isCocok = closeRec.difference === 0;
@@ -1230,7 +1277,8 @@ async function loginAs(roleOrUser) {
 async function logout(callServer = true, revokeDevice = false) {
   currentUser = null;
   currentRole = null;
-  activeBatchData = null;
+  setActiveBatchesState([]);
+  editingBatchId = null;
   stopOwnerAutoRefresh();
   clearAllRevealedUserPins(false);
   if (callServer) {
@@ -1317,6 +1365,10 @@ function renderKitchenMenuCards() {
     const isSelected = k === selectedMenuKey;
     const catLabel = cat === 'batagor' ? 'Batagor' : cat === 'cuko' ? 'Cuko & Kuah' : 'Pempek';
     const iconBg = cat === 'batagor' ? 'bg-amber-100 text-amber-800' : cat === 'cuko' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-[#0F2C59]';
+    const activeForMenu = activeBatchesData.filter(b => b.productKey === k).length;
+    const runningBadge = activeForMenu > 0
+      ? `<span class="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 mt-1">🔥 Sedang Dimasak (${activeForMenu})</span>`
+      : '';
 
     return `
       <div id="card_${escHtml(k)}" data-key="${escHtml(k)}" data-category="${cat}" onclick="selectMenuCard('${escHtml(k)}')"
@@ -1326,6 +1378,7 @@ function renderKitchenMenuCards() {
           <div>
             <div class="font-bold text-slate-800 text-sm sm:text-base">${escHtml(m.name)}</div>
             <div class="text-[11px] text-slate-500">${catLabel} • 1 resep = ${Number(m.perBatch) || 100} Pcs</div>
+            ${runningBadge}
           </div>
         </div>
         <span id="check_${escHtml(k)}" class="${isSelected ? '' : 'hidden'} w-6 h-6 rounded-full bg-[#B5212A] text-white text-xs font-black flex items-center justify-center shrink-0">✓</span>
@@ -1369,61 +1422,299 @@ function resetStage3ReasonPills() {
   if (customInp) customInp.value = '';
 }
 
-function syncKitchenStageFromActiveBatch() {
-  if (!activeBatchData) {
-    resetKitchenStageUiToStep1();
-    const inp = document.getElementById('manualTargetInput');
-    const menu = getActiveMenu(selectedMenuKey);
-    if (!currentTargetPcs) currentTargetPcs = menu.perBatch || 100;
-    if (inp) inp.value = currentTargetPcs;
-    updateTargetPresetButtons(currentTargetPcs);
-    updateMenuSummary();
-    renderIngredientsList();
+function renderActiveBatchesQueue() {
+  const stage1Btn = document.getElementById('btnViewRunningBatchesStage1');
+  const stage1BtnText = document.getElementById('stage1RunningBtnText');
+  const stage2CountBadge = document.getElementById('stage2RunningCountBadge');
+  const stage2Grid = document.getElementById('stage2ActiveBatchesGrid');
+  const count = Array.isArray(activeBatchesData) ? activeBatchesData.length : 0;
+
+  if (stage1Btn) {
+    if (count > 0) {
+      stage1Btn.classList.remove('hidden');
+      if (stage1BtnText) stage1BtnText.textContent = `🔥 Lihat Proses Masak (${count}) ➔`;
+    } else {
+      stage1Btn.classList.add('hidden');
+    }
+  }
+
+  if (stage2CountBadge) {
+    stage2CountBadge.textContent = `${count} Batch`;
+  }
+
+  if (!stage2Grid) return;
+
+  if (count === 0) {
+    stage2Grid.innerHTML = '';
     return;
   }
 
-  selectedMenuKey = activeBatchData.productKey || selectedMenuKey;
-  currentTargetPcs = Number(activeBatchData.targetOutput) || 100;
+  if (count === 1) {
+    const b = activeBatchesData[0];
+    const id = String(b.id || b.batchId || '');
+    const safeId = escHtml(id);
+    const isWaitingAlloc = b.status === 'COOKED_WAITING_ALLOCATION';
+    const statusBadge = isWaitingAlloc
+      ? `<span class="text-xs font-bold px-3 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-200">Siap Simpan (${Number(b.actual) || 0} Pcs)</span>`
+      : `<span class="text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Sedang Dimasak</span>`;
+    const primaryLabel = isWaitingAlloc ? 'Simpan Stok' : 'Masak Selesai & Catat Hasil';
+    const primaryStage = isWaitingAlloc ? 'allocate' : 'finish';
 
-  if (activeBatchData.status === 'COOKED_WAITING_ALLOCATION') {
-    document.getElementById('stageSelectMenu')?.classList.add('hidden');
-    document.getElementById('stageRunning')?.classList.add('hidden');
-    document.getElementById('stageFinish')?.classList.remove('hidden');
-    document.getElementById('stageAllocate')?.classList.add('hidden');
+    stage2Grid.className = 'max-w-lg mx-auto py-2 text-center space-y-5';
+    stage2Grid.innerHTML = `
+      <div class="inline-flex p-3.5 rounded-full bg-amber-100 text-amber-600 animate-bounce">
+        <svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+      </div>
+      <div data-active-batch-id="${safeId}">
+        <div class="flex items-center justify-center gap-2 mb-2 flex-wrap">
+          ${statusBadge}
+          <span class="text-xs font-mono font-bold text-[#0F2C59] bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">${safeId}</span>
+        </div>
+        <h4 class="text-2xl font-black text-[#0F2C59]">${escHtml(b.productName || 'Menu')}</h4>
+        <p class="text-xs text-slate-500 mt-1">Target: ${Number(b.targetOutput) || 0} Pcs • Mulai ${escHtml(b.startedAt || 'Hari Ini')}</p>
+      </div>
+      <div class="space-y-2.5">
+        <button type="button" onclick="openKitchenBatchStage('${safeId}', '${primaryStage}')" class="touch-target w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-2xl shadow-md transition flex items-center justify-center gap-2 text-sm">
+          <span>${primaryLabel}</span>
+        </button>
+        <button type="button" onclick="handleCancelActiveBatch('${safeId}')" class="w-full py-2 px-4 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 transition">
+          Batalkan Batch Ini
+        </button>
+      </div>
+    `;
+    return;
+  }
 
-    const stText = document.getElementById('kStepperStageText');
+  stage2Grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-4';
+  stage2Grid.innerHTML = activeBatchesData.map((b) => {
+    const id = String(b.id || b.batchId || '');
+    const safeId = escHtml(id);
+    const isWaitingAlloc = b.status === 'COOKED_WAITING_ALLOCATION';
+    const statusPill = isWaitingAlloc
+      ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200">Siap Simpan (${Number(b.actual) || 0} Pcs)</span>`
+      : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Sedang Dimasak</span>`;
+    const primaryLabel = isWaitingAlloc ? 'Simpan Stok' : 'Masak Selesai & Catat Hasil';
+    const primaryStage = isWaitingAlloc ? 'allocate' : 'finish';
+    const primaryBtnCls = isWaitingAlloc
+      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+      : 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white';
+
+    return `
+      <div class="rounded-2xl p-4 border-2 border-amber-200/80 bg-gradient-to-b from-amber-50/35 to-white shadow-2xs flex flex-col justify-between gap-3.5 text-left" data-active-batch-id="${safeId}">
+        <div>
+          <div class="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+            <span class="text-[10px] font-mono font-bold text-[#0F2C59] bg-blue-50 px-2 py-0.5 rounded-md border border-blue-200">${safeId}</span>
+            ${statusPill}
+          </div>
+          <div class="font-black text-[#0F2C59] text-base leading-snug">${escHtml(b.productName || 'Menu')}</div>
+          <div class="text-xs text-slate-500 mt-1">Target: ${Number(b.targetOutput) || 0} Pcs • Mulai ${escHtml(b.startedAt || 'Hari Ini')}</div>
+        </div>
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <button type="button" onclick="openKitchenBatchStage('${safeId}', '${primaryStage}')" class="flex-1 py-2.5 px-3 rounded-xl text-xs font-bold shadow-xs transition ${primaryBtnCls}">
+            ${primaryLabel}
+          </button>
+          <button type="button" onclick="handleCancelActiveBatch('${safeId}')" title="Batalkan batch yang salah input" class="py-2.5 px-3 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 transition">
+            Batal
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openKitchenStage2Running() {
+  if (!activeBatchesData || activeBatchesData.length === 0) {
+    returnToKitchenStage1();
+    return;
+  }
+  editingBatchId = null;
+
+  document.getElementById('stageSelectMenu')?.classList.add('hidden');
+  document.getElementById('stageRunning')?.classList.remove('hidden');
+  document.getElementById('stageFinish')?.classList.add('hidden');
+  document.getElementById('stageAllocate')?.classList.add('hidden');
+
+  const stText = document.getElementById('kStepperStageText');
+  if (stText) stText.innerText = "Tahap 2: Sedang Memasak";
+  document.getElementById('barStage2').className = "h-2.5 rounded-full bg-amber-500 transition-all";
+  document.getElementById('barStage3').className = "h-2.5 rounded-full bg-slate-200 transition-all";
+  document.getElementById('barStage4').className = "h-2.5 rounded-full bg-slate-200 transition-all";
+
+  renderActiveBatchesQueue();
+  const workbench = document.getElementById('kitchenWorkbench');
+  if (workbench) {
+    workbench.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function updateCloseStoreAllocateButtonState() {
+  const closeBtnAlloc = document.getElementById('btnCloseStoreAllocate');
+  const saveBtnAlloc = document.getElementById('btnSaveAndFinishBatch');
+  const hintEl = document.getElementById('stage4HintText');
+  const otherActiveCount = activeBatchesData.filter(b => b.id !== editingBatchId).length;
+
+  if (saveBtnAlloc) {
+    const labelSpan = saveBtnAlloc.querySelector('span');
+    if (labelSpan) {
+      labelSpan.textContent = otherActiveCount > 0
+        ? `✓ Simpan Stok Batch Ini (Sisa ${otherActiveCount} Batch Aktif)`
+        : '✓ Simpan Stok & Masak Batch Baru';
+    }
+  }
+
+  if (closeBtnAlloc) {
+    if (otherActiveCount > 0) {
+      closeBtnAlloc.disabled = true;
+      closeBtnAlloc.classList.add('opacity-50', 'cursor-not-allowed');
+      closeBtnAlloc.title = `Selesaikan ${otherActiveCount} batch aktif lainnya sebelum menutup toko`;
+    } else {
+      closeBtnAlloc.disabled = false;
+      closeBtnAlloc.classList.remove('opacity-50', 'cursor-not-allowed');
+      closeBtnAlloc.title = 'Simpan stok batch ini lalu tutup toko hari ini';
+    }
+  }
+
+  if (hintEl) {
+    hintEl.textContent = otherActiveCount > 0
+      ? `💡 Masih ada ${otherActiveCount} batch lain berjalan. Setelah disimpan, Anda akan kembali ke Tahap 2 untuk menyelesaikan batch berikutnya.`
+      : '💡 Setelah disimpan, stok langsung bertambah dan siap untuk masak batch berikutnya.';
+  }
+}
+
+function syncStage1Defaults() {
+  const inp = document.getElementById('manualTargetInput');
+  const menu = getActiveMenu(selectedMenuKey);
+  currentTargetPcs = Number(menu?.perBatch) || currentTargetPcs || 100;
+  if (inp) inp.value = currentTargetPcs;
+  updateTargetPresetButtons(currentTargetPcs);
+  updateMenuSummary();
+  renderIngredientsList();
+}
+
+function returnToKitchenStage1(preserveInputs = false) {
+  editingBatchId = null;
+  resetKitchenStageUiToStep1();
+  if (!preserveInputs) syncStage1Defaults();
+  renderActiveBatchesQueue();
+  renderKitchenMenuCards();
+  renderKitchenStoreState();
+}
+
+function openKitchenBatchStage(batchId, requestedStage = 'auto') {
+  const targetBatch = activeBatchesData.find(b => b.id === batchId || b.batchId === batchId);
+  if (!targetBatch) {
+    returnToKitchenStage1();
+    return;
+  }
+
+  editingBatchId = targetBatch.id;
+  selectedMenuKey = targetBatch.productKey || selectedMenuKey;
+  currentTargetPcs = Number(targetBatch.targetOutput) || 100;
+
+  let resolved = requestedStage;
+  if (resolved === 'auto') {
+    resolved = targetBatch.status === 'COOKED_WAITING_ALLOCATION' ? 'allocate' : 'running';
+  }
+
+  const s1 = document.getElementById('stageSelectMenu');
+  const s2 = document.getElementById('stageRunning');
+  const s3 = document.getElementById('stageFinish');
+  const s4 = document.getElementById('stageAllocate');
+  const stText = document.getElementById('kStepperStageText');
+
+  if (resolved === 'allocate') {
+    s1?.classList.add('hidden');
+    s2?.classList.add('hidden');
+    s3?.classList.add('hidden');
+    s4?.classList.remove('hidden');
+
+    if (stText) stText.innerText = "Tahap 4: Simpan ke Freezer & Kedai";
+    document.getElementById('barStage2').className = "h-2.5 rounded-full bg-amber-500 transition-all";
+    document.getElementById('barStage3').className = "h-2.5 rounded-full bg-[#3A86FF] transition-all";
+    document.getElementById('barStage4').className = "h-2.5 rounded-full bg-emerald-500 transition-all";
+
+    const idBadge4 = document.getElementById('stage4BatchIdBadge');
+    if (idBadge4) idBadge4.textContent = targetBatch.id || '-';
+    const prodLabel4 = document.getElementById('stage4ProductLabel');
+    if (prodLabel4) prodLabel4.textContent = targetBatch.productName || '-';
+
+    const actual = Number(targetBatch.actual) || 0;
+    const defaultKedai = Math.min(actual, Math.round(actual * 0.3));
+    const defaultFreezer = actual - defaultKedai;
+    document.getElementById('allocTargetNumber').innerText = actual;
+    const freezerInp = document.getElementById('allocFreezerVal');
+    const outletInp = document.getElementById('allocOutletVal');
+    if (freezerInp) {
+      freezerInp.max = actual;
+      freezerInp.value = defaultFreezer;
+    }
+    if (outletInp) {
+      outletInp.max = actual;
+      outletInp.value = defaultKedai;
+    }
+    checkAllocBalance();
+    updateCloseStoreAllocateButtonState();
+  } else if (resolved === 'finish') {
+    s1?.classList.add('hidden');
+    s2?.classList.add('hidden');
+    s3?.classList.remove('hidden');
+    s4?.classList.add('hidden');
+
     if (stText) stText.innerText = "Tahap 3: Catat Hasil & Gagal";
     document.getElementById('barStage2').className = "h-2.5 rounded-full bg-amber-500 transition-all";
     document.getElementById('barStage3').className = "h-2.5 rounded-full bg-[#3A86FF] transition-all";
     document.getElementById('barStage4').className = "h-2.5 rounded-full bg-slate-200 transition-all";
 
     const idBadge3 = document.getElementById('stage3BatchIdBadge');
-    if (idBadge3) idBadge3.textContent = activeBatchData.id || '-';
+    if (idBadge3) idBadge3.textContent = targetBatch.id || '-';
+    const prodLabel3 = document.getElementById('stage3ProductLabel');
+    if (prodLabel3) prodLabel3.textContent = targetBatch.productName || '-';
     const targetEl = document.getElementById('stage3TargetText');
     if (targetEl) targetEl.innerText = `${currentTargetPcs} Pcs`;
-    const actualInp = document.getElementById('actualOutputInput');
-    if (actualInp) actualInp.value = activeBatchData.actual ?? currentTargetPcs;
-    const rejectInp = document.getElementById('rejectOutputInput');
-    if (rejectInp) rejectInp.value = activeBatchData.rejectQty ?? 0;
 
+    const actualInp = document.getElementById('actualOutputInput');
+    if (actualInp) actualInp.value = targetBatch.actual ?? currentTargetPcs;
+    const rejectInp = document.getElementById('rejectOutputInput');
+    if (rejectInp) rejectInp.value = targetBatch.rejectQty ?? 0;
+
+    resetStage3ReasonPills();
     handleActualInputChange();
   } else {
-    document.getElementById('stageSelectMenu')?.classList.add('hidden');
-    document.getElementById('stageRunning')?.classList.remove('hidden');
-    document.getElementById('stageFinish')?.classList.add('hidden');
-    document.getElementById('stageAllocate')?.classList.add('hidden');
-
-    const stText = document.getElementById('kStepperStageText');
-    if (stText) stText.innerText = "Tahap 2: Sedang Memasak";
-    document.getElementById('barStage2').className = "h-2.5 rounded-full bg-amber-500 transition-all";
-    document.getElementById('barStage3').className = "h-2.5 rounded-full bg-slate-200 transition-all";
-    document.getElementById('barStage4').className = "h-2.5 rounded-full bg-slate-200 transition-all";
-
-    const idBadge2 = document.getElementById('stage2BatchIdBadge');
-    if (idBadge2) idBadge2.textContent = activeBatchData.id || '-';
-    document.getElementById('runMenuName').innerText = activeBatchData.productName || getActiveMenu(selectedMenuKey).name;
-    document.getElementById('runBatchInfo').innerText = `Target: ${currentTargetPcs} Pcs • Resep tersimpan di sistem`;
+    openKitchenStage2Running();
+    return;
   }
+
+  renderActiveBatchesQueue();
+  const workbench = document.getElementById('kitchenWorkbench');
+  if (workbench) {
+    workbench.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function reopenStage3ForActiveBatch() {
+  if (!editingBatchId) return;
+  openKitchenBatchStage(editingBatchId, 'finish');
+}
+
+function syncKitchenStageFromActiveBatch() {
+  renderActiveBatchesQueue();
+  const editing = getEditingBatch();
+  if (editing) {
+    openKitchenBatchStage(editing.id, 'auto');
+    return;
+  }
+  if (activeBatchesData && activeBatchesData.length > 0) {
+    openKitchenStage2Running();
+    return;
+  }
+  resetKitchenStageUiToStep1();
+  const inp = document.getElementById('manualTargetInput');
+  const menu = getActiveMenu(selectedMenuKey);
+  if (!currentTargetPcs) currentTargetPcs = menu.perBatch || 100;
+  if (inp) inp.value = currentTargetPcs;
+  updateTargetPresetButtons(currentTargetPcs);
+  updateMenuSummary();
+  renderIngredientsList();
 }
 
 // --- Kitchen: Buka Toko (Open Day) ---
@@ -1654,41 +1945,79 @@ async function handleStartProduction() {
         showToast("Gagal Mulai Masak", json.message || "Periksa kembali data batch.", "warning");
         return;
       }
-      activeBatchData = json.batch;
+      const nextList = Array.isArray(json.activeBatches)
+        ? json.activeBatches
+        : [...activeBatchesData, json.batch];
+      setActiveBatchesState(nextList, json.batch);
+      editingBatchId = null;
+
+      syncStage1Defaults();
+      renderKitchenMenuCards();
       renderKitchenStoreState();
-      syncKitchenStageFromActiveBatch();
+      renderOwnerStoreStatus();
+      openKitchenStage2Running();
+
+      showToast(
+        "Batch Mulai Dimasak",
+        `${json.batch.productName} (${json.batch.id}) sedang berjalan. Klik 'Masak Batch Baru' jika ingin menambah batch lain bersamaan.`,
+        "success"
+      );
     } catch (err) {
       showToast("Koneksi Gagal", "Tidak dapat menghubungi server untuk memulai masak.", "warning");
     }
   });
 }
 
+async function handleCancelActiveBatch(batchId) {
+  const target = activeBatchesData.find(b => b.id === batchId || b.batchId === batchId);
+  if (!target) return;
+
+  const confirmed = await showConfirmModal(
+    'Batalkan Batch Aktif?',
+    `Batch "${target.productName}" (${target.id}) akan dibatalkan dari antrean berjalan dan stok bahan baku tidak akan dikurangi.`,
+    'Ya, Batalkan Batch'
+  );
+  if (!confirmed) return;
+
+  try {
+    const res = await apiFetch('/api/production/batch/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batchId: target.id })
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      showToast("Gagal Membatalkan Batch", json.message || "Terjadi kesalahan server.", "warning");
+      return;
+    }
+
+    setActiveBatchesState(json.activeBatches || []);
+    renderKitchenMenuCards();
+    renderKitchenStoreState();
+    if (activeBatchesData.length === 0) {
+      returnToKitchenStage1();
+    } else if (editingBatchId === target.id || !document.getElementById('stageRunning')?.classList.contains('hidden')) {
+      openKitchenStage2Running();
+    }
+    renderOwnerStoreStatus();
+    showToast("Batch Dibatalkan", `${target.productName} (${target.id}) telah dihapus dari antrean aktif.`, "info");
+  } catch (err) {
+    showToast("Koneksi Gagal", "Tidak dapat menghubungi server untuk membatalkan batch.", "warning");
+  }
+}
+
 function handleFinishCooking() {
-  document.getElementById('stageRunning').classList.add('hidden');
-  document.getElementById('stageFinish').classList.remove('hidden');
-
-  document.getElementById('kStepperStageText').innerText = "Tahap 3: Catat Hasil & Gagal";
-  document.getElementById('barStage3').className = "h-2.5 rounded-full bg-[#3A86FF] transition-all";
-
-  const idBadge3 = document.getElementById('stage3BatchIdBadge');
-  if (idBadge3) idBadge3.textContent = activeBatchData?.id || '-';
-
-  const target = Number(activeBatchData?.targetOutput || currentTargetPcs) || 100;
-  currentTargetPcs = target;
-  const targetEl = document.getElementById('stage3TargetText');
-  if (targetEl) targetEl.innerText = `${target} Pcs`;
-
-  const actualInp = document.getElementById('actualOutputInput');
-  if (actualInp) actualInp.value = target;
-  const rejectInp = document.getElementById('rejectOutputInput');
-  if (rejectInp) rejectInp.value = 0;
-
-  resetStage3ReasonPills();
-  handleActualInputChange();
+  const targetId = editingBatchId || activeBatchesData[0]?.id;
+  if (!targetId) {
+    showToast("Tidak Ada Batch Aktif", "Pilih atau mulai batch terlebih dahulu.", "warning");
+    return;
+  }
+  openKitchenBatchStage(targetId, 'finish');
 }
 
 function handleActualInputChange(source = 'display') {
-  const target = Math.max(1, Number(activeBatchData?.targetOutput || currentTargetPcs) || 100);
+  const curBatch = getEditingBatch() || activeBatchData;
+  const target = Math.max(1, Number(curBatch?.targetOutput || currentTargetPcs) || 100);
   const actualInp = document.getElementById('actualOutputInput');
   const rejectInp = document.getElementById('rejectOutputInput');
 
@@ -1749,6 +2078,11 @@ function toggleReasonPill(btn, text) {
 }
 
 async function handleSaveYieldToAllocate() {
+  const curBatch = getEditingBatch() || activeBatchData;
+  if (!curBatch) {
+    showToast("Batch Tidak Ditemukan", "Silakan pilih batch dari antrean terlebih dahulu.", "warning");
+    return;
+  }
   const actual = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value) || 0);
   const reject = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value) || 0);
   if (actual === 0 && reject === 0) {
@@ -1764,32 +2098,31 @@ async function handleSaveYieldToAllocate() {
       const res = await apiFetch('/api/production/batch/finish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actualOutput: actual, rejectQty: reject, reasonCode, customNote })
+        body: JSON.stringify({
+          batchId: curBatch.id,
+          actualOutput: actual,
+          rejectQty: reject,
+          reasonCode,
+          customNote
+        })
       });
       const json = await res.json();
-      if (!res.ok || !json.success) {
+      if (!res.ok || !json.success || !json.batch) {
         showToast("Gagal Menyimpan Hasil", json.message || "Coba periksa kembali input Anda.", "warning");
         return;
       }
-      activeBatchData = json.batch;
+      const nextList = Array.isArray(json.activeBatches)
+        ? json.activeBatches
+        : activeBatchesData.map(b => b.id === json.batch.id ? json.batch : b);
+      setActiveBatchesState(nextList, json.batch);
+      editingBatchId = json.batch.id;
     } catch (err) {
       showToast("Koneksi Gagal", "Tidak dapat terhubung ke server.", "warning");
       return;
     }
 
-    document.getElementById('stageFinish').classList.add('hidden');
-    document.getElementById('stageAllocate').classList.remove('hidden');
-
-    const defaultKedai = Math.min(actual, Math.round(actual * 0.3));
-    const defaultFreezer = actual - defaultKedai;
-    document.getElementById('allocTargetNumber').innerText = actual;
-    document.getElementById('allocFreezerVal').value = defaultFreezer;
-    document.getElementById('allocOutletVal').value = defaultKedai;
-
-    document.getElementById('kStepperStageText').innerText = "Tahap 4: Simpan ke Freezer & Kedai";
-    document.getElementById('barStage4').className = "h-2.5 rounded-full bg-emerald-500 transition-all";
-
-    checkAllocBalance();
+    openKitchenBatchStage(editingBatchId, 'allocate');
+    renderOwnerStoreStatus();
   });
 }
 
@@ -1811,6 +2144,11 @@ function checkAllocBalance() {
 }
 
 async function commitCurrentAllocation() {
+  const curBatch = getEditingBatch() || activeBatchData;
+  if (!curBatch) {
+    showToast("Batch Tidak Ditemukan", "Pilih batch yang akan disimpan terlebih dahulu.", "warning");
+    return false;
+  }
   const avail = parseInt(document.getElementById('allocTargetNumber')?.innerText) || 0;
   const f = Math.max(0, parseInt(document.getElementById('allocFreezerVal')?.value) || 0);
   const o = Math.max(0, parseInt(document.getElementById('allocOutletVal')?.value) || 0);
@@ -1824,7 +2162,7 @@ async function commitCurrentAllocation() {
     const res = await apiFetch('/api/production/batch/allocate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ toFreezer: f, toKedai: o })
+      body: JSON.stringify({ batchId: curBatch.id, toFreezer: f, toKedai: o })
     });
     const json = await res.json();
     if (!res.ok || !json.success) {
@@ -1832,15 +2170,17 @@ async function commitCurrentAllocation() {
       return false;
     }
 
-    activeBatchData = null;
+    editingBatchId = null;
     await Promise.all([
       fetchBatches(),
       fetchInventorySummary(),
       fetchMasterData(),
       fetchStoreStatus()
     ]);
+    renderKitchenMenuCards();
     renderKitchenStoreState();
     renderKitchenStockStatus();
+    renderOwnerStoreStatus();
     renderOwnerBatchTable();
     renderOwnerKpiCards();
     renderOwnerInventoryTable();
@@ -1857,15 +2197,23 @@ async function handleSaveAndFinishBatch() {
     const ok = await commitCurrentAllocation();
     if (!ok) return;
 
-    showToast("Batch Selesai Disimpan", "Stok Freezer & Kedai bertambah. Siap untuk batch berikutnya.", "success");
+    const remainingCount = activeBatchesData.length;
+    showToast(
+      "Batch Selesai Disimpan",
+      remainingCount > 0
+        ? `Stok Freezer & Kedai bertambah. Masih ada ${remainingCount} batch berjalan di antrean.`
+        : "Stok Freezer & Kedai bertambah. Siap untuk batch berikutnya.",
+      "success"
+    );
 
-    resetKitchenStageUiToStep1();
-    updateMenuSummary();
-    renderIngredientsList();
-
-    const workbench = document.getElementById('kitchenWorkbench');
-    if (workbench) {
-      workbench.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (remainingCount > 0) {
+      openKitchenStage2Running();
+    } else {
+      returnToKitchenStage1();
+      const workbench = document.getElementById('kitchenWorkbench');
+      if (workbench) {
+        workbench.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   });
 }
@@ -1878,14 +2226,23 @@ async function handleCloseStoreFromAllocate() {
   return withButtonLock('btnCloseStoreAllocate', async () => {
     const ok = await commitCurrentAllocation();
     if (!ok) return;
+    if (activeBatchesData.length > 0) {
+      openKitchenStage2Running();
+      showToast(
+        "Batch Tersimpan",
+        `Masih ada ${activeBatchesData.length} batch lain yang belum selesai. Selesaikan semua batch sebelum menutup toko.`,
+        "warning"
+      );
+      return;
+    }
     openCloseDayModal();
   });
 }
 
 // --- Close Day Modal ---
 function openCloseDayModal() {
-  if (activeBatchData) {
-    showToast("Masak Belum Selesai", "Selesaikan dan simpan batch yang sedang aktif terlebih dahulu sebelum menutup toko.", "warning");
+  if (activeBatchesData.length > 0) {
+    showToast("Masak Belum Selesai", `Masih ada ${activeBatchesData.length} batch aktif yang belum selesai disimpan. Selesaikan atau batalkan batch terlebih dahulu sebelum menutup toko.`, "warning");
     return;
   }
 
@@ -1983,6 +2340,8 @@ async function submitCloseDay() {
       storeStatusData.isStoreOpened = false;
       storeStatusData.closeDayRecord = json.record || null;
       storeStatusData.closedAt = json.record?.closedAt || getLiveTimeWib();
+      setActiveBatchesState([]);
+      editingBatchId = null;
       if (json.cycle) cycleData = json.cycle;
 
       updateCycleDOM();
@@ -5458,6 +5817,12 @@ window.selectMenuCard = selectMenuCard;
 window.handleSelectMenu = selectMenuCard;
 window.handleBatchStepper = modifyManualTarget;
 window.handleStartProduction = handleStartProduction;
+window.handleCancelActiveBatch = handleCancelActiveBatch;
+window.openKitchenStage2Running = openKitchenStage2Running;
+window.openKitchenBatchStage = openKitchenBatchStage;
+window.returnToKitchenStage1 = returnToKitchenStage1;
+window.reopenStage3ForActiveBatch = reopenStage3ForActiveBatch;
+window.renderActiveBatchesQueue = renderActiveBatchesQueue;
 window.handleActualInputChange = handleActualInputChange;
 window.handleFinishCooking = handleFinishCooking;
 window.handleSaveYieldToAllocate = handleSaveYieldToAllocate;

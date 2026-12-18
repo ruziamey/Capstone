@@ -34,7 +34,7 @@ productionRouter.post("/batch/start", async (c) => {
     const body = await c.req.json();
     const user = c.get("user");
     const batch = await store.startBatch(body, user, c.env);
-    return c.json({ success: true, batch });
+    return c.json({ success: true, batch, activeBatches: store.activeBatches });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
@@ -45,7 +45,7 @@ productionRouter.post("/batch/finish", async (c) => {
   try {
     const body = await c.req.json();
     const batch = await store.finishCooking(body, c.env);
-    return c.json({ success: true, batch });
+    return c.json({ success: true, batch, activeBatches: store.activeBatches });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
@@ -56,7 +56,19 @@ productionRouter.post("/batch/allocate", async (c) => {
   try {
     const body = await c.req.json();
     const batch = await store.allocateStock(body, c.env);
-    return c.json({ success: true, batch });
+    return c.json({ success: true, batch, activeBatches: store.activeBatches });
+  } catch (err) {
+    return c.json({ success: false, message: err.message }, 400);
+  }
+});
+
+// Cancel an active batch that has not been allocated yet
+productionRouter.post("/batch/cancel", async (c) => {
+  try {
+    const body = await c.req.json();
+    const user = c.get("user");
+    const result = await store.cancelActiveBatch(body || {}, user, c.env);
+    return c.json({ success: true, ...result });
   } catch (err) {
     return c.json({ success: false, message: err.message }, 400);
   }
