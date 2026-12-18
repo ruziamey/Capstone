@@ -660,7 +660,22 @@
     ['Estimated output:', 'Estimasi hasil:'],
     ['Primary Weight Required', 'Berat Bahan Utama Belum Diisi'],
     ['Please enter a primary ingredient weight greater than 0 first.', 'Masukkan berat bahan utama lebih dari 0 terlebih dahulu.'],
-    ['💡 The first ingredient row automatically serves as the primary weight anchor & auto-scaling basis on the Staff screen.', '💡 Bahan pada baris pertama otomatis menjadi acuan berat bahan utama & auto-scaling di layar Staff.']
+    ['💡 The first ingredient row automatically serves as the primary weight anchor & auto-scaling basis on the Staff screen.', '💡 Bahan pada baris pertama otomatis menjadi acuan berat bahan utama & auto-scaling di layar Staff.'],
+    ['🧩 Multi-Variant Mode (1 Dough)', '🧩 Mode Multi-Varian (1 Adonan)'],
+    ['Estimated dough total:', 'Estimasi total adonan:'],
+    ['+ Add Variant from This Dough', '+ Tambah Varian dari Adonan Ini'],
+    ['Primary Variant', 'Varian Utama'],
+    ['Same Category', 'Kategori Sama'],
+    ['Other Menus', 'Menu Lainnya'],
+    ['✓ Good (Pcs)', '✓ Bagus (Pcs)'],
+    ['✕ Failed (Pcs)', '✕ Gagal (Pcs)'],
+    ['All Menus Added', 'Semua Menu Sudah Ditambahkan'],
+    ['No other menu variants remain to add.', 'Tidak ada varian menu lain yang tersisa untuk ditambahkan.'],
+    ['❄️ Reserve Freezer', '❄️ Freezer Cadangan'],
+    ['Frozen reserve stock', 'Stok beku cadangan'],
+    ['Ready to sell today', 'Siap jual hari ini'],
+    ['Variant Total:', 'Total Varian:'],
+    ['All Variants Total:', 'Total Semua Varian:']
   ];
 
   // Bidirectional parameterized patterns [idRegex, toEnReplacer, enRegex, toIdReplacer]
@@ -916,6 +931,36 @@
       (_, qty, unit) => `${qty} ${unit} (Standard)`,
       /^([\d.,]+)\s+(.+?)\s*\(Standard\)$/,
       (_, qty, unit) => `${qty} ${unit} (Standar)`
+    ],
+    [
+      /^(\d+) varian hasil$/,
+      (_, n) => `${n} output variant${Number(n) === 1 ? '' : 's'}`,
+      /^(\d+) output variant(?:s)?$/,
+      (_, n) => `${n} varian hasil`
+    ],
+    [
+      /^Siap Simpan:\s*(\d+)\s*Pcs$/,
+      (_, n) => `Ready to Store: ${n} Pcs`,
+      /^Ready to Store:\s*(\d+)\s*Pcs$/,
+      (_, n) => `Siap Simpan: ${n} Pcs`
+    ],
+    [
+      /^Siap Simpan \((\d+) Varian • (\d+) Pcs\)$/,
+      (_, v, n) => `Ready to Store (${v} Variants • ${n} Pcs)`,
+      /^Ready to Store \((\d+) Variants • (\d+) Pcs\)$/,
+      (_, v, n) => `Siap Simpan (${v} Varian • ${n} Pcs)`
+    ],
+    [
+      /^Total (\d+) varian: (\d+) Pcs bagus • Gagal: (\d+) Pcs \(estimasi (\d+) Pcs\)$/,
+      (_, v, a, r, t) => `Total ${v} variants: ${a} Pcs good • Rejected: ${r} Pcs (est. ${t} Pcs)`,
+      /^Total (\d+) variants: (\d+) Pcs good • Rejected: (\d+) Pcs \(est\. (\d+) Pcs\)$/,
+      (_, v, a, r, t) => `Total ${v} varian: ${a} Pcs bagus • Gagal: ${r} Pcs (estimasi ${t} Pcs)`
+    ],
+    [
+      /^(\d+) Varian \((.+)\)$/,
+      (_, v, names) => `${v} Variants (${names})`,
+      /^(\d+) Variants \((.+)\)$/,
+      (_, v, names) => `${v} Varian (${names})`
     ],
     [
       /^(.+) \((.+)\) dibatalkan dan (\d+) bahan baku dikembalikan ke stok gudang\.$/,

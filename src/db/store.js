@@ -713,35 +713,43 @@ class JeolStore {
       });
     }
 
-    if (dirty.newBatch) {
-      const b = dirty.newBatch;
-      stmts.push(
-        db.prepare("INSERT OR REPLACE INTO batches (id, date_key, time, operator_id, operator_name, product_key, product_name, batch_num, used_bahan, target, actual, reject_qty, yield, reason, status, allocated_freezer, allocated_kedai, shelf_life_days, expiry_date_key, remaining_freezer, remaining_kedai, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(
-            b.id,
-            b.dateKey || getWibDateKey(),
-            b.time || getWibTimeStr(),
-            b.operatorId || "",
-            b.operator || "Karyawan",
-            b.productKey || "",
-            b.product || "",
-            b.batchNum || 1,
-            b.usedBahan || "",
-            b.target || 0,
-            b.actual || 0,
-            b.rejectQty || 0,
-            b.yield || 0,
-            b.reason || "",
-            b.status || "HIJAU",
-            b.allocatedFreezer || 0,
-            b.allocatedKedai || 0,
-            b.shelfLifeDays || 30,
-            b.expiryDateKey || "",
-            b.remainingFreezer ?? b.allocatedFreezer ?? 0,
-            b.remainingKedai ?? b.allocatedKedai ?? 0,
-            nowIso
-          )
-      );
+    const batchesToInsert = [];
+    if (dirty.newBatch) batchesToInsert.push(dirty.newBatch);
+    if (Array.isArray(dirty.newBatches)) {
+      dirty.newBatches.forEach((b) => {
+        if (b) batchesToInsert.push(b);
+      });
+    }
+    if (batchesToInsert.length > 0) {
+      batchesToInsert.forEach((b) => {
+        stmts.push(
+          db.prepare("INSERT OR REPLACE INTO batches (id, date_key, time, operator_id, operator_name, product_key, product_name, batch_num, used_bahan, target, actual, reject_qty, yield, reason, status, allocated_freezer, allocated_kedai, shelf_life_days, expiry_date_key, remaining_freezer, remaining_kedai, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(
+              b.id,
+              b.dateKey || getWibDateKey(),
+              b.time || getWibTimeStr(),
+              b.operatorId || "",
+              b.operator || "Karyawan",
+              b.productKey || "",
+              b.product || "",
+              b.batchNum || 1,
+              b.usedBahan || "",
+              b.target || 0,
+              b.actual || 0,
+              b.rejectQty || 0,
+              b.yield || 0,
+              b.reason || "",
+              b.status || "HIJAU",
+              b.allocatedFreezer || 0,
+              b.allocatedKedai || 0,
+              b.shelfLifeDays || 30,
+              b.expiryDateKey || "",
+              b.remainingFreezer ?? b.allocatedFreezer ?? 0,
+              b.remainingKedai ?? b.allocatedKedai ?? 0,
+              nowIso
+            )
+        );
+      });
     }
 
     if (Array.isArray(dirty.updatedBatches) && dirty.updatedBatches.length > 0) {
@@ -2092,15 +2100,54 @@ class JeolStore {
     return newBatch;
   }
 
-  async finishCooking({ batchId, actualOutput, rejectQty, reasonCode, customNote }, env = null) {
+  async finishCooking({ batchId, actualOutput, rejectQty, outputs, reasonCode, customNote }, env = null) {
     await this.load(env);
     const idx = this.findActiveBatchIndex(batchId);
     const targetBatch = this.activeBatches[idx];
 
-    const actual = Math.max(0, Math.round(Number(actualOutput) || 0));
-    const reject = Math.max(0, Math.round(Number(rejectQty) || 0));
+    let normalizedOutputs = [];
+    if (Array.isArray(outputs) && outputs.length > 0) {
+      const seenKeys = new Set();
+      outputs.forEach((o) => {
+        const key = sanitizeText(o?.productKey, 60);
+        if (!key) throw new Error("Produk varian tidak valid.");
+        if (seenKeys.has(key)) {
+          throw new Error("Varian produk yang sama tidak boleh dipilih dua kali.");
+        }
+        seenKeys.add(key);
+        const prod = this.getProduct(key);
+        const resolvedName = prod?.name || (key === targetBatch.productKey ? targetBatch.productName : sanitizeText(o?.productName, 80));
+        if (!prod && key !== targetBatch.productKey) {
+          throw new Error(`Varian produk "${key}" tidak ditemukan.`);
+        }
+        const a = Math.max(0, Math.round(Number(o?.actualOutput ?? o?.actual) || 0));
+        const r = Math.max(0, Math.round(Number(o?.rejectQty) || 0));
+        normalizedOutputs.push({
+          productKey: key,
+          productName: resolvedName || key,
+          actual: a,
+          rejectQty: r
+        });
+      });
+    } else {
+      const a = Math.max(0, Math.round(Number(actualOutput) || 0));
+      const r = Math.max(0, Math.round(Number(rejectQty) || 0));
+      normalizedOutputs.push({
+        productKey: targetBatch.productKey,
+        productName: targetBatch.productName,
+        actual: a,
+        rejectQty: r
+      });
+    }
+
+    const totalActual = normalizedOutputs.reduce((sum, o) => sum + o.actual, 0);
+    const totalReject = normalizedOutputs.reduce((sum, o) => sum + o.rejectQty, 0);
+    if (totalActual === 0 && totalReject === 0) {
+      throw new Error("Masukkan jumlah hasil bagus atau produk gagal minimal pada satu varian.");
+    }
+
     const target = Math.max(1, Number(targetBatch.targetOutput) || 1);
-    const yieldPct = Number(((actual / target) * 100).toFixed(1));
+    const yieldPct = Number(((totalActual / target) * 100).toFixed(1));
 
     let ragStatus = "HIJAU";
     if (yieldPct < 80.0) ragStatus = "MERAH";
@@ -2108,11 +2155,13 @@ class JeolStore {
 
     const cleanCode = sanitizeText(reasonCode, 120);
     const cleanNote = sanitizeText(customNote, 150);
-    let finalReason = cleanCode || (reject > 0 ? "Ada produk tidak lolos" : "Normal");
+    let finalReason = cleanCode || (totalReject > 0 ? "Ada produk tidak lolos" : "Normal");
     if (cleanNote) finalReason += ` - ${cleanNote}`;
 
-    targetBatch.actual = actual;
-    targetBatch.rejectQty = reject;
+    targetBatch.outputs = normalizedOutputs;
+    targetBatch.isMultiOutput = normalizedOutputs.length > 1;
+    targetBatch.actual = totalActual;
+    targetBatch.rejectQty = totalReject;
     targetBatch.yield = yieldPct;
     targetBatch.reason = finalReason;
     targetBatch.ragStatus = ragStatus;
@@ -2123,126 +2172,191 @@ class JeolStore {
     return targetBatch;
   }
 
-  async allocateStock({ batchId, toFreezer, toKedai }, env = null) {
+  async allocateStock({ batchId, toFreezer, toKedai, allocations }, env = null) {
     await this.load(env);
     const idx = this.findActiveBatchIndex(batchId);
     const targetBatch = this.activeBatches[idx];
 
-    const f = Math.max(0, Math.round(Number(toFreezer) || 0));
-    const k = Math.max(0, Math.round(Number(toKedai) || 0));
-    const actual = Number(targetBatch.actual) || 0;
+    const batchOutputs = Array.isArray(targetBatch.outputs) && targetBatch.outputs.length > 0
+      ? targetBatch.outputs
+      : [{
+          productKey: targetBatch.productKey,
+          productName: targetBatch.productName,
+          actual: Number(targetBatch.actual) || 0,
+          rejectQty: Number(targetBatch.rejectQty) || 0
+        }];
 
-    if (f + k !== actual) {
-      throw new Error(`Total simpan ke Freezer + Kedai (${f + k}) harus sama dengan hasil bagus (${actual} Pcs).`);
+    let allocEntries = [];
+    if (Array.isArray(allocations) && allocations.length > 0) {
+      const allocMap = new Map();
+      allocations.forEach((a) => {
+        const key = sanitizeText(a?.productKey, 60);
+        if (key) allocMap.set(key, a);
+      });
+      batchOutputs.forEach((out) => {
+        const matchedAlloc = allocMap.get(out.productKey);
+        const f = Math.max(0, Math.round(Number(matchedAlloc?.toFreezer) || 0));
+        const k = Math.max(0, Math.round(Number(matchedAlloc?.toKedai) || 0));
+        if (f + k !== out.actual) {
+          throw new Error(`Total simpan Freezer + Kedai untuk ${out.productName} (${f + k} Pcs) harus sama dengan hasil bagus (${out.actual} Pcs).`);
+        }
+        allocEntries.push({ ...out, toFreezer: f, toKedai: k });
+      });
+    } else {
+      if (batchOutputs.length > 1) {
+        throw new Error("Lengkapi pembagian Freezer & Kedai untuk setiap varian terlebih dahulu.");
+      }
+      const single = batchOutputs[0];
+      const f = Math.max(0, Math.round(Number(toFreezer) || 0));
+      const k = Math.max(0, Math.round(Number(toKedai) || 0));
+      if (f + k !== single.actual) {
+        throw new Error(`Total simpan ke Freezer + Kedai (${f + k}) harus sama dengan hasil bagus (${single.actual} Pcs).`);
+      }
+      allocEntries.push({ ...single, toFreezer: f, toKedai: k });
     }
 
-    const prodDef = this.products?.[targetBatch.productKey];
+    const isMulti = allocEntries.length > 1;
     const prodDateKey = targetBatch.dateKey || getWibDateKey();
-    const shelfLifeDays = Math.max(1, Math.round(Number(prodDef?.shelfLifeDays) || 30));
-    const expiryDateKey = addDaysToDateKey(prodDateKey, shelfLifeDays);
+    const rawBahanSummary = (targetBatch.requiredIngredients || []).map((i) => `${i.qty}${i.unit} ${i.name.split(" ")[0]}`).join(", ");
+    const totalTarget = Math.max(1, Number(targetBatch.targetOutput) || 1);
+    const totalProducedWeight = allocEntries.reduce((sum, e) => sum + Math.max(0, e.actual + e.rejectQty), 0);
 
-    const completedRecord = {
-      id: targetBatch.id,
-      batchId: targetBatch.id,
-      dateKey: prodDateKey,
-      time: targetBatch.startedAt || getWibTimeStr(),
-      operatorId: targetBatch.operatorId || "",
-      operator: targetBatch.operator || "Karyawan",
-      productKey: targetBatch.productKey,
-      product: targetBatch.productName,
-      batchNum: targetBatch.batchNum || 1,
-      usedBahan: (targetBatch.requiredIngredients || []).map((i) => `${i.qty}${i.unit} ${i.name.split(" ")[0]}`).join(", "),
-      target: targetBatch.targetOutput,
-      actual,
-      rejectQty: Number(targetBatch.rejectQty) || 0,
-      yield: targetBatch.yield,
-      reason: targetBatch.reason,
-      status: targetBatch.ragStatus,
-      allocatedFreezer: f,
-      allocatedKedai: k,
-      shelfLifeDays,
-      expiryDateKey,
-      remainingFreezer: f,
-      remainingKedai: k
-    };
+    let remainingTargetShare = totalTarget;
+    const completedRecords = allocEntries.map((entry, entryIdx) => {
+      const prodDef = this.products?.[entry.productKey];
+      const shelfLifeDays = Math.max(1, Math.round(Number(prodDef?.shelfLifeDays) || 30));
+      const expiryDateKey = addDaysToDateKey(prodDateKey, shelfLifeDays);
+      const suffix = entryIdx < 26 ? String.fromCharCode(65 + entryIdx) : String(entryIdx + 1);
+      const recordId = isMulti ? `${targetBatch.id}-${suffix}` : targetBatch.id;
 
-    this.batches.unshift(completedRecord);
+      let targetShare = totalTarget;
+      if (isMulti) {
+        if (entryIdx === allocEntries.length - 1) {
+          targetShare = Math.max(1, remainingTargetShare);
+        } else {
+          const shareRatio = totalProducedWeight > 0
+            ? (entry.actual + entry.rejectQty) / totalProducedWeight
+            : (1 / allocEntries.length);
+          targetShare = Math.max(1, Math.round(totalTarget * shareRatio));
+          remainingTargetShare = Math.max(1, remainingTargetShare - targetShare);
+        }
+      }
 
-    this.cycle.masukProduksi = (Number(this.cycle.masukProduksi) || 0) + actual;
+      return {
+        id: recordId,
+        batchId: recordId,
+        parentBatchId: isMulti ? targetBatch.id : "",
+        dateKey: prodDateKey,
+        time: targetBatch.startedAt || getWibTimeStr(),
+        operatorId: targetBatch.operatorId || "",
+        operator: targetBatch.operator || "Karyawan",
+        productKey: entry.productKey,
+        product: entry.productName,
+        batchNum: targetBatch.batchNum || 1,
+        usedBahan: isMulti
+          ? `Adonan ${targetBatch.id} (${allocEntries.length} varian) • ${rawBahanSummary}`
+          : rawBahanSummary,
+        target: targetShare,
+        actual: entry.actual,
+        rejectQty: entry.rejectQty,
+        yield: targetBatch.yield,
+        reason: targetBatch.reason,
+        status: targetBatch.ragStatus,
+        allocatedFreezer: entry.toFreezer,
+        allocatedKedai: entry.toKedai,
+        shelfLifeDays,
+        expiryDateKey,
+        remainingFreezer: entry.toFreezer,
+        remainingKedai: entry.toKedai
+      };
+    });
+
+    for (let i = completedRecords.length - 1; i >= 0; i -= 1) {
+      this.batches.unshift(completedRecords[i]);
+    }
+
+    const totalActual = allocEntries.reduce((sum, e) => sum + e.actual, 0);
+    const totalF = allocEntries.reduce((sum, e) => sum + e.toFreezer, 0);
+    const totalK = allocEntries.reduce((sum, e) => sum + e.toKedai, 0);
+
+    this.cycle.masukProduksi = (Number(this.cycle.masukProduksi) || 0) + totalActual;
     this.cycle.sisaAkhirBuku = (Number(this.cycle.stokAwal) || 0) + this.cycle.masukProduksi - (Number(this.cycle.keluarPenjualanRandu) || 0) - (Number(this.cycle.keluarSampel) || 0);
-    this.cycle.sisaFisikKedai = (Number(this.cycle.sisaFisikKedai) || 0) + k;
-    this.cycle.sisaFisikFreezer = (Number(this.cycle.sisaFisikFreezer) || 0) + f;
+    this.cycle.sisaFisikKedai = (Number(this.cycle.sisaFisikKedai) || 0) + totalK;
+    this.cycle.sisaFisikFreezer = (Number(this.cycle.sisaFisikFreezer) || 0) + totalF;
     this.cycle.totalFisikHitung = this.cycle.sisaFisikKedai + this.cycle.sisaFisikFreezer;
     this.cycle.selisih = this.cycle.totalFisikHitung - this.cycle.sisaAkhirBuku;
     this.cycle.statusNeraca = this.cycle.selisih === 0 ? "SEIMBANG_COCOK" : "ADA_SELISIH";
 
-    if (Array.isArray(this.cycle.productsBreakdown)) {
-      let pRow = this.cycle.productsBreakdown.find((p) => p.key === targetBatch.productKey);
-      if (!pRow) {
-        pRow = {
-          key: targetBatch.productKey,
-          name: targetBatch.productName,
-          stokAwal: 0,
-          masuk: 0,
-          keluarJual: 0,
-          keluarSampel: 0,
-          sisaAkhir: 0,
-          status: "Cocok ✓"
-        };
-        this.cycle.productsBreakdown.push(pRow);
-      }
-      pRow.masuk = (Number(pRow.masuk) || 0) + actual;
-      pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + pRow.masuk - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
-    }
-
-    if (this.products[targetBatch.productKey]) {
-      this.products[targetBatch.productKey].currentStock =
-        (Number(this.products[targetBatch.productKey].currentStock) || 0) + k;
-    }
-
-    if (this.locations) {
-      const prodKey = targetBatch.productKey;
-      const prodName = targetBatch.productName;
-
-      if (this.locations.freezer_produk_jadi?.items) {
-        let fItem = findFinishedLocItem(this.locations.freezer_produk_jadi.items, prodKey, prodName);
-        if (!fItem && f > 0) {
-          fItem = { productKey: prodKey, name: `${prodName} (Vakum)`, qty: 0, unit: "Pcs" };
-          this.locations.freezer_produk_jadi.items.push(fItem);
+    allocEntries.forEach((entry) => {
+      if (Array.isArray(this.cycle.productsBreakdown)) {
+        let pRow = this.cycle.productsBreakdown.find((p) => p.key === entry.productKey);
+        if (!pRow) {
+          pRow = {
+            key: entry.productKey,
+            name: entry.productName,
+            stokAwal: 0,
+            masuk: 0,
+            keluarJual: 0,
+            keluarSampel: 0,
+            sisaAkhir: 0,
+            status: "Cocok ✓"
+          };
+          this.cycle.productsBreakdown.push(pRow);
         }
-        if (fItem) fItem.qty = (Number(fItem.qty) || 0) + f;
+        pRow.masuk = (Number(pRow.masuk) || 0) + entry.actual;
+        pRow.sisaAkhir = (Number(pRow.stokAwal) || 0) + pRow.masuk - (Number(pRow.keluarJual) || 0) - (Number(pRow.keluarSampel) || 0);
       }
 
-      if (this.locations.kedai_outlet?.items) {
-        let kItem = findFinishedLocItem(this.locations.kedai_outlet.items, prodKey, prodName);
-        if (!kItem && k > 0) {
-          kItem = { productKey: prodKey, name: `${prodName} Fresh`, qty: 0, unit: "Pcs" };
-          this.locations.kedai_outlet.items.push(kItem);
-        }
-        if (kItem) kItem.qty = (Number(kItem.qty) || 0) + k;
+      if (this.products[entry.productKey]) {
+        this.products[entry.productKey].currentStock =
+          (Number(this.products[entry.productKey].currentStock) || 0) + entry.toKedai;
       }
 
-      if (!targetBatch.materialsDeducted && Array.isArray(targetBatch.requiredIngredients)) {
-        targetBatch.requiredIngredients.forEach((ing) => {
-          const usedQty = Math.max(0, Number(ing.qty) || 0);
-          const matched = findRawMaterialLocationItem(this.locations, ing.name);
-          if (matched && matched.item) {
-            matched.item.qty = Math.max(0, Number(((Number(matched.item.qty) || 0) - usedQty).toFixed(2)));
+      if (this.locations) {
+        const prodKey = entry.productKey;
+        const prodName = entry.productName;
+
+        if (this.locations.freezer_produk_jadi?.items) {
+          let fItem = findFinishedLocItem(this.locations.freezer_produk_jadi.items, prodKey, prodName);
+          if (!fItem && entry.toFreezer > 0) {
+            fItem = { productKey: prodKey, name: `${prodName} (Vakum)`, qty: 0, unit: "Pcs" };
+            this.locations.freezer_produk_jadi.items.push(fItem);
           }
-        });
+          if (fItem) fItem.qty = (Number(fItem.qty) || 0) + entry.toFreezer;
+        }
+
+        if (this.locations.kedai_outlet?.items) {
+          let kItem = findFinishedLocItem(this.locations.kedai_outlet.items, prodKey, prodName);
+          if (!kItem && entry.toKedai > 0) {
+            kItem = { productKey: prodKey, name: `${prodName} Fresh`, qty: 0, unit: "Pcs" };
+            this.locations.kedai_outlet.items.push(kItem);
+          }
+          if (kItem) kItem.qty = (Number(kItem.qty) || 0) + entry.toKedai;
+        }
       }
+    });
+
+    if (this.locations && !targetBatch.materialsDeducted && Array.isArray(targetBatch.requiredIngredients)) {
+      targetBatch.requiredIngredients.forEach((ing) => {
+        const usedQty = Math.max(0, Number(ing.qty) || 0);
+        const matched = findRawMaterialLocationItem(this.locations, ing.name);
+        if (matched && matched.item) {
+          matched.item.qty = Math.max(0, Number(((Number(matched.item.qty) || 0) - usedQty).toFixed(2)));
+        }
+      });
     }
 
     const finishedBatch = {
       ...targetBatch,
       status: "COMPLETED",
-      allocatedFreezer: f,
-      allocatedKedai: k
+      allocatedFreezer: totalF,
+      allocatedKedai: totalK,
+      completedBatches: completedRecords
     };
     this.activeBatches.splice(idx, 1);
     this.syncActiveBatchAlias();
 
-    await this.persist(env, { state: true, products: true, locations: true, newBatch: completedRecord });
+    await this.persist(env, { state: true, products: true, locations: true, newBatches: completedRecords });
     return finishedBatch;
   }
 

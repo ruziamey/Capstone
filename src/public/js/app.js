@@ -9,6 +9,7 @@ let currentBatchNum = 1;
 let currentPrimaryQty = 10;
 let currentTargetPcs = 100;
 let selectedReasons = [];
+let stage3Outputs = [];
 let activeBatchData = null;
 let activeBatchesData = [];
 let editingBatchId = null;
@@ -1517,8 +1518,9 @@ function renderActiveBatchesQueue() {
     const id = String(b.id || b.batchId || '');
     const safeId = escHtml(id);
     const isWaitingAlloc = b.status === 'COOKED_WAITING_ALLOCATION';
+    const variantCount = Array.isArray(b.outputs) ? b.outputs.length : 1;
     const statusPill = isWaitingAlloc
-      ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200">Siap Simpan (${Number(b.actual) || 0} Pcs)</span>`
+      ? `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200">Siap Simpan (${variantCount > 1 ? `${variantCount} Varian • ` : ''}${Number(b.actual) || 0} Pcs)</span>`
       : `<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">Sedang Dimasak</span>`;
     const primaryLabel = isWaitingAlloc ? 'Simpan Stok' : 'Masak Selesai & Catat Hasil';
     const primaryStage = isWaitingAlloc ? 'allocate' : 'finish';
@@ -1664,24 +1666,42 @@ function openKitchenBatchStage(batchId, requestedStage = 'auto') {
 
     const idBadge4 = document.getElementById('stage4BatchIdBadge');
     if (idBadge4) idBadge4.textContent = targetBatch.id || '-';
-    const prodLabel4 = document.getElementById('stage4ProductLabel');
-    if (prodLabel4) prodLabel4.textContent = targetBatch.productName || '-';
+    const outputs = getBatchOutputsList(targetBatch);
+    const isMulti = outputs.length > 1;
+    const totalActual = outputs.reduce((sum, o) => sum + (Number(o.actual) || 0), 0);
 
-    const actual = Number(targetBatch.actual) || 0;
-    const defaultKedai = Math.min(actual, Math.round(actual * 0.3));
-    const defaultFreezer = actual - defaultKedai;
-    document.getElementById('allocTargetNumber').innerText = actual;
-    const freezerInp = document.getElementById('allocFreezerVal');
-    const outletInp = document.getElementById('allocOutletVal');
-    if (freezerInp) {
-      freezerInp.max = actual;
-      freezerInp.value = defaultFreezer;
+    const prodLabel4 = document.getElementById('stage4ProductLabel');
+    if (prodLabel4) {
+      prodLabel4.textContent = isMulti
+        ? `${outputs.length} Varian (${outputs.map(o => o.productName).join(' + ')})`
+        : (outputs[0]?.productName || targetBatch.productName || '-');
     }
-    if (outletInp) {
-      outletInp.max = actual;
-      outletInp.value = defaultKedai;
+
+    document.getElementById('allocTargetNumber').innerText = totalActual;
+    const singleBox4 = document.getElementById('stage4SingleAllocBox');
+    const multiBox4 = document.getElementById('stage4MultiAllocBox');
+
+    if (isMulti) {
+      singleBox4?.classList.add('hidden');
+      multiBox4?.classList.remove('hidden');
+      renderStage4MultiAllocations(outputs);
+    } else {
+      singleBox4?.classList.remove('hidden');
+      multiBox4?.classList.add('hidden');
+      const defaultKedai = Math.min(totalActual, Math.round(totalActual * 0.3));
+      const defaultFreezer = totalActual - defaultKedai;
+      const freezerInp = document.getElementById('allocFreezerVal');
+      const outletInp = document.getElementById('allocOutletVal');
+      if (freezerInp) {
+        freezerInp.max = totalActual;
+        freezerInp.value = defaultFreezer;
+      }
+      if (outletInp) {
+        outletInp.max = totalActual;
+        outletInp.value = defaultKedai;
+      }
+      checkAllocBalance();
     }
-    checkAllocBalance();
     updateCloseStoreAllocateButtonState();
   } else if (resolved === 'finish') {
     s1?.classList.add('hidden');
@@ -1701,13 +1721,8 @@ function openKitchenBatchStage(batchId, requestedStage = 'auto') {
     const targetEl = document.getElementById('stage3TargetText');
     if (targetEl) targetEl.innerText = `${currentTargetPcs} Pcs`;
 
-    const actualInp = document.getElementById('actualOutputInput');
-    if (actualInp) actualInp.value = targetBatch.actual ?? currentTargetPcs;
-    const rejectInp = document.getElementById('rejectOutputInput');
-    if (rejectInp) rejectInp.value = targetBatch.rejectQty ?? 0;
-
     resetStage3ReasonPills();
-    handleActualInputChange();
+    initStage3OutputsForBatch(targetBatch);
   } else {
     openKitchenStage2Running();
     return;
@@ -2335,6 +2350,333 @@ function handleFinishCooking() {
   openKitchenBatchStage(targetId, 'finish');
 }
 
+function getBatchOutputsList(batch) {
+  if (!batch) return [];
+  if (Array.isArray(batch.outputs) && batch.outputs.length > 0) {
+    return batch.outputs.map(o => ({
+      productKey: o.productKey || batch.productKey,
+      productName: o.productName || batch.productName || o.productKey,
+      actual: Math.max(0, Math.round(Number(o.actual) || 0)),
+      rejectQty: Math.max(0, Math.round(Number(o.rejectQty) || 0))
+    }));
+  }
+  return [{
+    productKey: batch.productKey,
+    productName: batch.productName,
+    actual: Math.max(0, Math.round(Number(batch.actual ?? batch.targetOutput) || 0)),
+    rejectQty: Math.max(0, Math.round(Number(batch.rejectQty) || 0))
+  }];
+}
+
+function getOrderedVariantCandidates(primaryKey, excludeKeys = []) {
+  const map = getAvailableMenusMap();
+  const primaryMenu = map[primaryKey] || getActiveMenu(primaryKey);
+  const primaryCat = inferMenuCategory({ ...primaryMenu, key: primaryKey });
+  const excludeSet = new Set(excludeKeys);
+  const sameCat = [];
+  const otherCat = [];
+
+  Object.entries(map).forEach(([k, m]) => {
+    if (excludeSet.has(k)) return;
+    const cat = inferMenuCategory({ ...m, key: k });
+    const entry = { key: k, name: m.name || k, category: cat };
+    if (cat === primaryCat) sameCat.push(entry);
+    else otherCat.push(entry);
+  });
+
+  return { sameCat, otherCat };
+}
+
+function initStage3OutputsForBatch(targetBatch) {
+  if (Array.isArray(targetBatch?.outputs) && targetBatch.outputs.length > 0) {
+    stage3Outputs = targetBatch.outputs.map(o => ({
+      productKey: o.productKey || targetBatch.productKey,
+      productName: o.productName || targetBatch.productName || o.productKey,
+      actual: Math.max(0, Math.round(Number(o.actual) || 0)),
+      rejectQty: Math.max(0, Math.round(Number(o.rejectQty) || 0))
+    }));
+  } else {
+    stage3Outputs = [{
+      productKey: targetBatch.productKey,
+      productName: targetBatch.productName,
+      actual: targetBatch.actual ?? currentTargetPcs,
+      rejectQty: targetBatch.rejectQty ?? 0
+    }];
+  }
+  renderStage3OutputUi();
+}
+
+function renderStage3OutputUi() {
+  const curBatch = getEditingBatch() || activeBatchData;
+  const primaryKey = stage3Outputs[0]?.productKey || curBatch?.productKey || selectedMenuKey;
+  const singleBox = document.getElementById('stage3SingleOutputBox');
+  const multiBox = document.getElementById('stage3MultiOutputBox');
+  const listEl = document.getElementById('stage3VariantsList');
+  const addBtn = document.getElementById('btnAddStage3Variant');
+  const countHint = document.getElementById('stage3VariantCountHint');
+  const multiTargetEl = document.getElementById('stage3MultiTargetText');
+  const target = Math.max(1, Number(curBatch?.targetOutput || currentTargetPcs) || 100);
+
+  const isMulti = stage3Outputs.length > 1;
+  if (isMulti) {
+    singleBox?.classList.add('hidden');
+    multiBox?.classList.remove('hidden');
+    if (multiTargetEl) multiTargetEl.innerText = `${target} Pcs`;
+    if (countHint) {
+      countHint.classList.remove('hidden');
+      countHint.innerText = `${stage3Outputs.length} varian hasil`;
+    }
+
+    if (listEl) {
+      const selectedKeys = stage3Outputs.map(o => o.productKey);
+      listEl.innerHTML = stage3Outputs.map((row, idx) => {
+        const isPrimaryRow = idx === 0;
+        let headerLeft = '';
+        if (isPrimaryRow) {
+          headerLeft = `
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-black text-xs sm:text-sm text-[#0F2C59]">${escHtml(row.productName)}</span>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase bg-amber-100 text-amber-800 border border-amber-200">Varian Utama</span>
+            </div>
+          `;
+        } else {
+          const otherSelected = selectedKeys.filter((_, i) => i !== idx);
+          const { sameCat, otherCat } = getOrderedVariantCandidates(primaryKey, otherSelected);
+          const sameOpts = sameCat.map(c => `<option value="${escHtml(c.key)}" ${c.key === row.productKey ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('');
+          const otherOpts = otherCat.map(c => `<option value="${escHtml(c.key)}" ${c.key === row.productKey ? 'selected' : ''}>${escHtml(c.name)}</option>`).join('');
+          headerLeft = `
+            <select onchange="changeStage3VariantProduct(${idx}, this.value)" class="px-2.5 py-1.5 rounded-xl border border-blue-200 bg-white text-xs font-bold text-[#0F2C59] focus:outline-none focus:border-[#3A86FF] max-w-[230px]">
+              ${sameOpts ? `<optgroup label="Kategori Sama">${sameOpts}</optgroup>` : ''}
+              ${otherOpts ? `<optgroup label="Menu Lainnya">${otherOpts}</optgroup>` : ''}
+            </select>
+          `;
+        }
+
+        const removeBtn = isPrimaryRow
+          ? ''
+          : `<button type="button" onclick="removeStage3OutputVariant(${idx})" class="text-[11px] font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2 py-1 rounded-lg border border-rose-200 transition">Hapus</button>`;
+
+        return `
+          <div class="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-2.5" data-stage3-variant-row="${idx}">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              ${headerLeft}
+              ${removeBtn}
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200">
+                <label for="s3VarActual_${idx}" class="block text-[10px] font-bold text-emerald-800 uppercase mb-1">✓ Bagus (Pcs)</label>
+                <input type="number" id="s3VarActual_${idx}" min="0" value="${Number(row.actual) || 0}" onfocus="this.select()" oninput="handleStage3VariantInput(${idx}, 'actual', this.value)"
+                  class="w-full p-2 text-center text-lg font-black text-emerald-900 bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-400">
+              </div>
+              <div class="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200">
+                <label for="s3VarReject_${idx}" class="block text-[10px] font-bold text-[#B5212A] uppercase mb-1">✕ Gagal (Pcs)</label>
+                <input type="number" id="s3VarReject_${idx}" min="0" value="${Number(row.rejectQty) || 0}" onfocus="this.select()" oninput="handleStage3VariantInput(${idx}, 'reject', this.value)"
+                  class="w-full p-2 text-center text-lg font-black text-[#B5212A] bg-white border border-rose-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-rose-400">
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+    updateStage3MultiYieldSummary();
+  } else {
+    singleBox?.classList.remove('hidden');
+    multiBox?.classList.add('hidden');
+    if (countHint) countHint.classList.add('hidden');
+    const actualInp = document.getElementById('actualOutputInput');
+    const rejectInp = document.getElementById('rejectOutputInput');
+    if (actualInp) actualInp.value = stage3Outputs[0]?.actual ?? target;
+    if (rejectInp) rejectInp.value = stage3Outputs[0]?.rejectQty ?? 0;
+    handleActualInputChange('display');
+  }
+
+  if (addBtn) {
+    const usedKeys = stage3Outputs.map(o => o.productKey);
+    const { sameCat, otherCat } = getOrderedVariantCandidates(primaryKey, usedKeys);
+    const hasMore = sameCat.length + otherCat.length > 0;
+    addBtn.classList.toggle('hidden', !hasMore);
+  }
+}
+
+function addStage3OutputVariant() {
+  const curBatch = getEditingBatch() || activeBatchData;
+  if (!curBatch) return;
+
+  if (stage3Outputs.length <= 1) {
+    const a = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value, 10) || 0);
+    const r = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value, 10) || 0);
+    if (stage3Outputs.length === 0) {
+      stage3Outputs = [{ productKey: curBatch.productKey, productName: curBatch.productName, actual: a, rejectQty: r }];
+    } else {
+      stage3Outputs[0].actual = a;
+      stage3Outputs[0].rejectQty = r;
+    }
+  }
+
+  const primaryKey = stage3Outputs[0].productKey;
+  const usedKeys = stage3Outputs.map(o => o.productKey);
+  const { sameCat, otherCat } = getOrderedVariantCandidates(primaryKey, usedKeys);
+  const nextPick = sameCat[0] || otherCat[0];
+  if (!nextPick) {
+    showToast("Semua Menu Sudah Ditambahkan", "Tidak ada varian menu lain yang tersisa untuk ditambahkan.", "info");
+    return;
+  }
+
+  stage3Outputs.push({
+    productKey: nextPick.key,
+    productName: nextPick.name,
+    actual: 0,
+    rejectQty: 0
+  });
+  renderStage3OutputUi();
+}
+
+function removeStage3OutputVariant(idx) {
+  if (idx <= 0 || idx >= stage3Outputs.length) return;
+  const [removed] = stage3Outputs.splice(idx, 1);
+  if (removed && stage3Outputs[0]) {
+    stage3Outputs[0].actual = (Number(stage3Outputs[0].actual) || 0) + (Number(removed.actual) || 0);
+    stage3Outputs[0].rejectQty = (Number(stage3Outputs[0].rejectQty) || 0) + (Number(removed.rejectQty) || 0);
+  }
+  renderStage3OutputUi();
+}
+
+function changeStage3VariantProduct(idx, newKey) {
+  if (idx <= 0 || idx >= stage3Outputs.length) return;
+  const map = getAvailableMenusMap();
+  const prod = map[newKey];
+  if (!prod) return;
+  stage3Outputs[idx].productKey = newKey;
+  stage3Outputs[idx].productName = prod.name || newKey;
+  renderStage3OutputUi();
+}
+
+function getStage3PartnerIndices(idx) {
+  const partners = [];
+  if (idx === 0) {
+    for (let i = 1; i < stage3Outputs.length; i += 1) partners.push(i);
+  } else {
+    partners.push(0);
+    for (let i = 1; i < stage3Outputs.length; i += 1) {
+      if (i !== idx) partners.push(i);
+    }
+  }
+  return partners;
+}
+
+function handleStage3VariantInput(idx, field, val) {
+  if (idx < 0 || idx >= stage3Outputs.length) return;
+  const curBatch = getEditingBatch() || activeBatchData;
+  const target = Math.max(1, Number(curBatch?.targetOutput || currentTargetPcs) || 100);
+  const rawStr = String(val ?? '').trim();
+  const parsed = Math.max(0, parseInt(rawStr, 10) || 0);
+  const partners = getStage3PartnerIndices(idx);
+  const totalAll = () => stage3Outputs.reduce((s, o) => s + (Number(o.actual) || 0) + (Number(o.rejectQty) || 0), 0);
+
+  let clampedActive = false;
+  if (field === 'actual') {
+    stage3Outputs[idx].actual = parsed;
+    if (rawStr !== '' && Number(rawStr) < 0) clampedActive = true;
+
+    let excess = totalAll() - target;
+    if (excess > 0) {
+      for (const p of partners) {
+        if (excess <= 0) break;
+        const take = Math.min(Number(stage3Outputs[p].actual) || 0, excess);
+        stage3Outputs[p].actual = Math.max(0, (Number(stage3Outputs[p].actual) || 0) - take);
+        excess -= take;
+      }
+      if (excess > 0) {
+        const takeOwnRej = Math.min(Number(stage3Outputs[idx].rejectQty) || 0, excess);
+        stage3Outputs[idx].rejectQty = Math.max(0, (Number(stage3Outputs[idx].rejectQty) || 0) - takeOwnRej);
+        excess -= takeOwnRej;
+      }
+      for (const p of partners) {
+        if (excess <= 0) break;
+        const takeRej = Math.min(Number(stage3Outputs[p].rejectQty) || 0, excess);
+        stage3Outputs[p].rejectQty = Math.max(0, (Number(stage3Outputs[p].rejectQty) || 0) - takeRej);
+        excess -= takeRej;
+      }
+    } else if (excess < 0 && partners.length > 0) {
+      const p0 = partners[0];
+      stage3Outputs[p0].actual = (Number(stage3Outputs[p0].actual) || 0) + (-excess);
+    }
+  } else {
+    stage3Outputs[idx].rejectQty = parsed;
+    if (rawStr !== '' && Number(rawStr) < 0) clampedActive = true;
+
+    let excess = totalAll() - target;
+    if (excess > 0) {
+      const takeOwnAct = Math.min(Number(stage3Outputs[idx].actual) || 0, excess);
+      stage3Outputs[idx].actual = Math.max(0, (Number(stage3Outputs[idx].actual) || 0) - takeOwnAct);
+      excess -= takeOwnAct;
+
+      for (const p of partners) {
+        if (excess <= 0) break;
+        const takeAct = Math.min(Number(stage3Outputs[p].actual) || 0, excess);
+        stage3Outputs[p].actual = Math.max(0, (Number(stage3Outputs[p].actual) || 0) - takeAct);
+        excess -= takeAct;
+      }
+      for (const p of partners) {
+        if (excess <= 0) break;
+        const takeRej = Math.min(Number(stage3Outputs[p].rejectQty) || 0, excess);
+        stage3Outputs[p].rejectQty = Math.max(0, (Number(stage3Outputs[p].rejectQty) || 0) - takeRej);
+        excess -= takeRej;
+      }
+      if (excess > 0) {
+        stage3Outputs[idx].rejectQty = Math.max(0, parsed - excess);
+        clampedActive = true;
+      }
+    } else if (excess < 0) {
+      stage3Outputs[idx].actual = (Number(stage3Outputs[idx].actual) || 0) + (-excess);
+    }
+  }
+
+  stage3Outputs.forEach((row, i) => {
+    const actEl = document.getElementById(`s3VarActual_${i}`);
+    const rejEl = document.getElementById(`s3VarReject_${i}`);
+    if (actEl && (i !== idx || field !== 'actual' || clampedActive)) {
+      actEl.value = Number(row.actual) || 0;
+    }
+    if (rejEl && (i !== idx || field !== 'reject' || clampedActive)) {
+      rejEl.value = Number(row.rejectQty) || 0;
+    }
+  });
+
+  updateStage3MultiYieldSummary();
+}
+
+function updateStage3MultiYieldSummary() {
+  const curBatch = getEditingBatch() || activeBatchData;
+  const target = Math.max(1, Number(curBatch?.targetOutput || currentTargetPcs) || 100);
+  const totalActual = stage3Outputs.reduce((sum, o) => sum + (Number(o.actual) || 0), 0);
+  const totalReject = stage3Outputs.reduce((sum, o) => sum + (Number(o.rejectQty) || 0), 0);
+  const yieldPct = ((totalActual / target) * 100).toFixed(1);
+  const diff = totalActual - target;
+
+  const badge = document.getElementById('yieldResultBadge');
+  const diffText = document.getElementById('yieldDiffText');
+  const box = document.getElementById('yieldResultContainer');
+  if (!badge || !diffText || !box) return;
+
+  if (Number(yieldPct) >= 90.0) {
+    badge.innerText = `${yieldPct}% (Bagus)`;
+    badge.className = "px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-800";
+    box.className = "p-4 rounded-2xl border-2 border-emerald-200 bg-emerald-50/50 flex items-center justify-between gap-3";
+  } else if (Number(yieldPct) >= 80.0) {
+    badge.innerText = `${yieldPct}% (Perlu Cek)`;
+    badge.className = "px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-800";
+    box.className = "p-4 rounded-2xl border-2 border-amber-200 bg-amber-50/50 flex items-center justify-between gap-3";
+  } else {
+    badge.innerText = `${yieldPct}% (Bermasalah)`;
+    badge.className = "px-3 py-1 rounded-full text-xs font-black bg-rose-100 text-rose-800";
+    box.className = "p-4 rounded-2xl border-2 border-rose-200 bg-rose-50/50 flex items-center justify-between gap-3";
+  }
+
+  diffText.innerText = `Total ${stage3Outputs.length} varian: ${totalActual} Pcs bagus • Gagal: ${totalReject} Pcs (estimasi ${target} Pcs)`;
+  diffText.className = (diff < 0 || totalReject > 0) ? "font-bold text-rose-600 text-xs mt-1" : "font-bold text-emerald-700 text-xs mt-1";
+}
+
 function handleActualInputChange(source = 'display') {
   const curBatch = getEditingBatch() || activeBatchData;
   const target = Math.max(1, Number(curBatch?.targetOutput || currentTargetPcs) || 100);
@@ -2357,6 +2699,11 @@ function handleActualInputChange(source = 'display') {
     }
     reject = actual >= target ? 0 : (target - actual);
     if (rejectInp) rejectInp.value = reject;
+  }
+
+  if (stage3Outputs.length === 1) {
+    stage3Outputs[0].actual = actual;
+    stage3Outputs[0].rejectQty = reject;
   }
 
   const yieldPct = ((actual / target) * 100).toFixed(1);
@@ -2403,15 +2750,39 @@ async function handleSaveYieldToAllocate() {
     showToast("Batch Tidak Ditemukan", "Silakan pilih batch dari antrean terlebih dahulu.", "warning");
     return;
   }
-  const actual = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value) || 0);
-  const reject = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value) || 0);
-  if (actual === 0 && reject === 0) {
+
+  const isMulti = stage3Outputs.length > 1;
+  let outputsPayload;
+  let totalActual = 0;
+  let totalReject = 0;
+
+  if (isMulti) {
+    outputsPayload = stage3Outputs.map(o => ({
+      productKey: o.productKey,
+      productName: o.productName,
+      actualOutput: Math.max(0, parseInt(o.actual, 10) || 0),
+      rejectQty: Math.max(0, parseInt(o.rejectQty, 10) || 0)
+    }));
+    totalActual = outputsPayload.reduce((s, o) => s + o.actualOutput, 0);
+    totalReject = outputsPayload.reduce((s, o) => s + o.rejectQty, 0);
+  } else {
+    totalActual = Math.max(0, parseInt(document.getElementById('actualOutputInput')?.value) || 0);
+    totalReject = Math.max(0, parseInt(document.getElementById('rejectOutputInput')?.value) || 0);
+    outputsPayload = [{
+      productKey: curBatch.productKey,
+      productName: curBatch.productName,
+      actualOutput: totalActual,
+      rejectQty: totalReject
+    }];
+  }
+
+  if (totalActual === 0 && totalReject === 0) {
     showToast("Hasil Belum Diisi", "Masukkan jumlah hasil bagus atau jumlah produk gagal.", "warning");
     return;
   }
 
   return withButtonLock('btnSaveYieldToAllocate', async () => {
-    const reasonCode = selectedReasons.join(", ") || (reject > 0 ? "Ada produk tidak lolos" : "Normal");
+    const reasonCode = selectedReasons.join(", ") || (totalReject > 0 ? "Ada produk tidak lolos" : "Normal");
     const customNote = document.getElementById('customReasonInput')?.value || "";
 
     try {
@@ -2420,8 +2791,9 @@ async function handleSaveYieldToAllocate() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           batchId: curBatch.id,
-          actualOutput: actual,
-          rejectQty: reject,
+          actualOutput: totalActual,
+          rejectQty: totalReject,
+          outputs: outputsPayload,
           reasonCode,
           customNote
         })
@@ -2444,6 +2816,128 @@ async function handleSaveYieldToAllocate() {
     openKitchenBatchStage(editingBatchId, 'allocate');
     renderOwnerStoreStatus();
   });
+}
+
+function renderStage4MultiAllocations(outputs) {
+  const listEl = document.getElementById('stage4MultiAllocList');
+  if (!listEl) return;
+
+  listEl.innerHTML = outputs.map((out, idx) => {
+    const avail = Math.max(0, Number(out.actual) || 0);
+    const defKedai = Math.min(avail, Math.round(avail * 0.3));
+    const defFreezer = avail - defKedai;
+    return `
+      <div class="p-4 rounded-2xl border border-emerald-200/90 bg-slate-50/60 space-y-2.5" data-multi-alloc-idx="${idx}" data-product-key="${escHtml(out.productKey)}" data-avail="${avail}">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="font-black text-xs sm:text-sm text-[#0F2C59]">${escHtml(out.productName)}</div>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200">Siap Simpan: ${avail} Pcs</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="bg-blue-50/70 border border-blue-200 p-3 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-xs text-[#0F2C59]">❄️ Freezer Cadangan</div>
+              <div class="text-[10px] text-slate-500">Stok beku cadangan</div>
+            </div>
+            <input type="number" id="allocMultiFreezer_${idx}" min="0" max="${avail}" value="${defFreezer}" onfocus="this.select()" oninput="checkMultiAllocBalance(${idx}, 'freezer')"
+              class="w-20 p-2 text-center font-bold text-sm bg-white border border-blue-300 rounded-xl shadow-inner focus:outline-none focus:border-[#3A86FF]">
+          </div>
+          <div class="bg-purple-50/70 border border-purple-200 p-3 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-xs text-purple-950">🥢 Kirim ke Kedai</div>
+              <div class="text-[10px] text-slate-500">Siap jual hari ini</div>
+            </div>
+            <input type="number" id="allocMultiOutlet_${idx}" min="0" max="${avail}" value="${defKedai}" onfocus="this.select()" oninput="checkMultiAllocBalance(${idx}, 'outlet')"
+              class="w-20 p-2 text-center font-bold text-sm bg-white border border-purple-300 rounded-xl shadow-inner focus:outline-none focus:border-purple-500">
+          </div>
+        </div>
+        <div class="text-right text-[11px]">
+          <span class="text-slate-500">Total Varian: </span>
+          <span id="allocMultiSum_${idx}" class="font-black text-[#0F2C59]">${avail} Pcs</span>
+          <span id="allocMultiBadge_${idx}" class="ml-1 text-emerald-600 font-bold">(Cocok ✓)</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  updateMultiAllocGrandSummary();
+}
+
+function checkMultiAllocBalance(idx, source = 'display') {
+  const card = document.querySelector(`[data-multi-alloc-idx="${idx}"]`);
+  if (!card) return;
+  const avail = Math.max(0, parseInt(card.getAttribute('data-avail'), 10) || 0);
+  const freezerInp = document.getElementById(`allocMultiFreezer_${idx}`);
+  const outletInp = document.getElementById(`allocMultiOutlet_${idx}`);
+
+  let f = Math.max(0, parseInt(freezerInp?.value, 10) || 0);
+  let o = Math.max(0, parseInt(outletInp?.value, 10) || 0);
+
+  if (source === 'freezer') {
+    if (freezerInp && String(freezerInp.value).trim() !== '' && Number(freezerInp.value) < 0) {
+      freezerInp.value = 0;
+    }
+    if (f > avail) {
+      f = avail;
+      if (freezerInp) freezerInp.value = f;
+    }
+    o = Math.max(0, avail - f);
+    if (outletInp) outletInp.value = o;
+  } else if (source === 'outlet') {
+    if (outletInp && String(outletInp.value).trim() !== '' && Number(outletInp.value) < 0) {
+      outletInp.value = 0;
+    }
+    if (o > avail) {
+      o = avail;
+      if (outletInp) outletInp.value = o;
+    }
+    f = Math.max(0, avail - o);
+    if (freezerInp) freezerInp.value = f;
+  }
+
+  const total = f + o;
+  const sumEl = document.getElementById(`allocMultiSum_${idx}`);
+  if (sumEl) sumEl.innerText = `${total} Pcs`;
+  const badge = document.getElementById(`allocMultiBadge_${idx}`);
+  if (badge) {
+    if (total === avail) {
+      badge.innerText = "(Cocok ✓)";
+      badge.className = "ml-1 text-emerald-600 font-bold";
+    } else {
+      badge.innerText = `(Selisih ${total - avail} Pcs)`;
+      badge.className = "ml-1 text-red-600 font-bold";
+    }
+  }
+  updateMultiAllocGrandSummary();
+}
+
+function updateMultiAllocGrandSummary() {
+  const cards = document.querySelectorAll('#stage4MultiAllocList [data-multi-alloc-idx]');
+  let grandTotal = 0;
+  let grandAvail = 0;
+  let allMatched = true;
+
+  cards.forEach((card) => {
+    const idx = card.getAttribute('data-multi-alloc-idx');
+    const avail = Math.max(0, parseInt(card.getAttribute('data-avail'), 10) || 0);
+    const f = Math.max(0, parseInt(document.getElementById(`allocMultiFreezer_${idx}`)?.value, 10) || 0);
+    const o = Math.max(0, parseInt(document.getElementById(`allocMultiOutlet_${idx}`)?.value, 10) || 0);
+    grandAvail += avail;
+    grandTotal += (f + o);
+    if (f + o !== avail) allMatched = false;
+  });
+
+  const sumEl = document.getElementById('allocMultiGrandTotal');
+  if (sumEl) sumEl.innerText = `${grandTotal} Pcs`;
+  const badge = document.getElementById('allocMultiGrandBadge');
+  if (badge) {
+    if (allMatched && grandTotal === grandAvail) {
+      badge.innerText = "(Cocok ✓)";
+      badge.className = "ml-1 text-emerald-600 font-bold";
+    } else {
+      badge.innerText = `(Selisih ${grandTotal - grandAvail} Pcs)`;
+      badge.className = "ml-1 text-red-600 font-bold";
+    }
+  }
 }
 
 function checkAllocBalance(source = 'display') {
@@ -2497,20 +2991,41 @@ async function commitCurrentAllocation() {
     showToast("Batch Tidak Ditemukan", "Pilih batch yang akan disimpan terlebih dahulu.", "warning");
     return false;
   }
-  const avail = parseInt(document.getElementById('allocTargetNumber')?.innerText) || 0;
-  const f = Math.max(0, parseInt(document.getElementById('allocFreezerVal')?.value) || 0);
-  const o = Math.max(0, parseInt(document.getElementById('allocOutletVal')?.value) || 0);
 
-  if (f + o !== avail) {
-    showToast("Jumlah Belum Cocok", `Total simpan ke Freezer + Kedai (${f + o} Pcs) harus sama dengan ${avail} Pcs.`, "warning");
-    return false;
+  const outputs = getBatchOutputsList(curBatch);
+  const isMulti = outputs.length > 1;
+  let payload;
+
+  if (isMulti) {
+    const allocations = [];
+    for (let idx = 0; idx < outputs.length; idx += 1) {
+      const out = outputs[idx];
+      const f = Math.max(0, parseInt(document.getElementById(`allocMultiFreezer_${idx}`)?.value, 10) || 0);
+      const o = Math.max(0, parseInt(document.getElementById(`allocMultiOutlet_${idx}`)?.value, 10) || 0);
+      if (f + o !== out.actual) {
+        showToast("Jumlah Belum Cocok", `Total simpan untuk ${out.productName} (${f + o} Pcs) harus sama dengan ${out.actual} Pcs.`, "warning");
+        return false;
+      }
+      allocations.push({ productKey: out.productKey, toFreezer: f, toKedai: o });
+    }
+    payload = { batchId: curBatch.id, allocations };
+  } else {
+    const avail = parseInt(document.getElementById('allocTargetNumber')?.innerText) || 0;
+    const f = Math.max(0, parseInt(document.getElementById('allocFreezerVal')?.value) || 0);
+    const o = Math.max(0, parseInt(document.getElementById('allocOutletVal')?.value) || 0);
+
+    if (f + o !== avail) {
+      showToast("Jumlah Belum Cocok", `Total simpan ke Freezer + Kedai (${f + o} Pcs) harus sama dengan ${avail} Pcs.`, "warning");
+      return false;
+    }
+    payload = { batchId: curBatch.id, toFreezer: f, toKedai: o };
   }
 
   try {
     const res = await apiFetch('/api/production/batch/allocate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ batchId: curBatch.id, toFreezer: f, toKedai: o })
+      body: JSON.stringify(payload)
     });
     const json = await res.json();
     if (!res.ok || !json.success) {
@@ -6291,6 +6806,11 @@ window.renderFinishedBatchStock = renderFinishedBatchStock;
 window.renderTransferFifoPreview = renderTransferFifoPreview;
 window.renderMaterialLogs = renderMaterialLogs;
 window.evaluateStage1MaterialStatus = evaluateStage1MaterialStatus;
+window.addStage3OutputVariant = addStage3OutputVariant;
+window.removeStage3OutputVariant = removeStage3OutputVariant;
+window.changeStage3VariantProduct = changeStage3VariantProduct;
+window.handleStage3VariantInput = handleStage3VariantInput;
+window.checkMultiAllocBalance = checkMultiAllocBalance;
 window.toggleInventoryDropdown = toggleInventoryDropdown;
 window.setOwnerInventorySubtab = setOwnerInventorySubtab;
 window.fetchAndRenderUsers = fetchAndRenderUsers;
