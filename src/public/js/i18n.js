@@ -652,7 +652,15 @@
     ['Not tracked in warehouse', 'Belum terdaftar di gudang'],
     ['Insufficient Raw Material in System', 'Stok Bahan Baku di Sistem Kurang'],
     ['Continue Cooking Anyway', 'Tetap Lanjut Masak'],
-    ['Shortage', 'Bahan Kurang']
+    ['Shortage', 'Bahan Kurang'],
+    ['PRIMARY INGREDIENT WEIGHT TO COOK', 'BERAT BAHAN UTAMA YANG DIMASAK'],
+    ['Primary', 'Bahan Utama'],
+    ['👉 Cooking', '👉 Memasak'],
+    ['from', 'dari'],
+    ['Estimated output:', 'Estimasi hasil:'],
+    ['Primary Weight Required', 'Berat Bahan Utama Belum Diisi'],
+    ['Please enter a primary ingredient weight greater than 0 first.', 'Masukkan berat bahan utama lebih dari 0 terlebih dahulu.'],
+    ['💡 The first ingredient row automatically serves as the primary weight anchor & auto-scaling basis on the Staff screen.', '💡 Bahan pada baris pertama otomatis menjadi acuan berat bahan utama & auto-scaling di layar Staff.']
   ];
 
   // Bidirectional parameterized patterns [idRegex, toEnReplacer, enRegex, toIdReplacer]
@@ -896,6 +904,18 @@
       (_, name, id, n) => `${name} (${id}) is running. Shortage for ${n} raw material(s) has been logged for the Owner.`,
       /^(.+) \((.+)\) is running\. Shortage for (\d+) raw material\(s\) has been logged for the Owner\.$/,
       (_, name, id, n) => `${name} (${id}) sedang berjalan. Selisih ${n} bahan baku sudah dicatat untuk Owner.`
+    ],
+    [
+      /^(.+)\s*•\s*Standar\s+([\d.,]+)\s+(.+?)\s*=\s*(\d+)\s*Pcs$/,
+      (_, name, qty, unit, pcs) => `${name} • Standard ${qty} ${unit} = ${pcs} Pcs`,
+      /^(.+)\s*•\s*Standard\s+([\d.,]+)\s+(.+?)\s*=\s*(\d+)\s*Pcs$/,
+      (_, name, qty, unit, pcs) => `${name} • Standar ${qty} ${unit} = ${pcs} Pcs`
+    ],
+    [
+      /^([\d.,]+)\s+(.+?)\s*\(Standar\)$/,
+      (_, qty, unit) => `${qty} ${unit} (Standard)`,
+      /^([\d.,]+)\s+(.+?)\s*\(Standard\)$/,
+      (_, qty, unit) => `${qty} ${unit} (Standar)`
     ],
     [
       /^(.+) \((.+)\) dibatalkan dan (\d+) bahan baku dikembalikan ke stok gudang\.$/,

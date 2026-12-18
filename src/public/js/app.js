@@ -6,6 +6,7 @@ let currentRole = null; // 'karyawan' | 'owner' | null
 let selectedMenuKey = 'batagor';
 let selectedKitchenCategory = 'all';
 let currentBatchNum = 1;
+let currentPrimaryQty = 10;
 let currentTargetPcs = 100;
 let selectedReasons = [];
 let activeBatchData = null;
@@ -1379,7 +1380,9 @@ function renderKitchenMenuCards() {
 
   if (!map[selectedMenuKey]) {
     selectedMenuKey = keys[0];
-    currentTargetPcs = map[selectedMenuKey].perBatch || 100;
+    const meta = getPrimaryIngredientMeta(map[selectedMenuKey]);
+    currentPrimaryQty = meta.stdQty;
+    currentTargetPcs = meta.perBatch;
   }
 
   grid.innerHTML = keys.map(k => {
@@ -1606,11 +1609,13 @@ function updateCloseStoreAllocateButtonState() {
 }
 
 function syncStage1Defaults() {
-  const inp = document.getElementById('manualTargetInput');
   const menu = getActiveMenu(selectedMenuKey);
-  currentTargetPcs = Number(menu?.perBatch) || currentTargetPcs || 100;
-  if (inp) inp.value = currentTargetPcs;
-  updateTargetPresetButtons(currentTargetPcs);
+  const meta = getPrimaryIngredientMeta(menu);
+  currentPrimaryQty = meta.stdQty;
+  currentTargetPcs = meta.perBatch;
+  const inp = document.getElementById('primaryWeightInput');
+  if (inp) inp.value = formatStockQty(currentPrimaryQty);
+  renderPrimaryWeightPresets();
   updateMenuSummary();
   renderIngredientsList();
 }
@@ -1732,11 +1737,13 @@ function syncKitchenStageFromActiveBatch() {
     return;
   }
   resetKitchenStageUiToStep1();
-  const inp = document.getElementById('manualTargetInput');
   const menu = getActiveMenu(selectedMenuKey);
-  if (!currentTargetPcs) currentTargetPcs = menu.perBatch || 100;
-  if (inp) inp.value = currentTargetPcs;
-  updateTargetPresetButtons(currentTargetPcs);
+  const meta = getPrimaryIngredientMeta(menu);
+  if (!currentPrimaryQty || currentPrimaryQty <= 0) currentPrimaryQty = meta.stdQty;
+  currentTargetPcs = Math.max(1, Math.round(meta.perBatch * (currentPrimaryQty / meta.stdQty)));
+  const inp = document.getElementById('primaryWeightInput');
+  if (inp) inp.value = formatStockQty(currentPrimaryQty);
+  renderPrimaryWeightPresets();
   updateMenuSummary();
   renderIngredientsList();
 }
@@ -1817,68 +1824,182 @@ function selectMenuCard(key) {
   });
 
   const menu = getActiveMenu(key);
-  currentTargetPcs = Number(menu.perBatch) || 100;
-  const inp = document.getElementById('manualTargetInput');
-  if (inp) inp.value = currentTargetPcs;
-  updateTargetPresetButtons(currentTargetPcs);
+  const meta = getPrimaryIngredientMeta(menu);
+  currentPrimaryQty = meta.stdQty;
+  currentTargetPcs = meta.perBatch;
+  const inp = document.getElementById('primaryWeightInput');
+  if (inp) inp.value = formatStockQty(currentPrimaryQty);
+  renderPrimaryWeightPresets();
 
   updateMenuSummary();
   renderIngredientsList();
+}
+
+function getPrimaryIngredientMeta(menu) {
+  const m = menu || getActiveMenu(selectedMenuKey);
+  const first = Array.isArray(m?.ingredients) && m.ingredients.length > 0 ? m.ingredients[0] : null;
+  const stdQty = Math.max(0.01, Number(first?.qty) || 1);
+  return {
+    name: first?.name || 'Bahan Utama',
+    stdQty,
+    unit: first?.unit || 'Kg',
+    perBatch: Math.max(1, Number(m?.perBatch) || 100)
+  };
+}
+
+function getPrimaryWeightPresets(stdQty) {
+  const base = Number(stdQty) || 10;
+  let list;
+  if (Math.abs(base - 10) < 0.001) {
+    list = [2, 5, 10, 15, 20];
+  } else if (Math.abs(base - 8) < 0.001) {
+    list = [2, 4, 8, 12, 16];
+  } else {
+    list = [0.25, 0.5, 1, 1.5, 2].map(mult => Number((base * mult).toFixed(2)));
+  }
+  const seen = new Set();
+  return list.filter(v => {
+    if (!Number.isFinite(v) || v <= 0) return false;
+    const key = formatStockQty(v);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function renderPrimaryWeightPresets() {
+  const row = document.getElementById('primaryWeightPresetsRow');
+  if (!row) return;
+  const menu = getActiveMenu(selectedMenuKey);
+  const meta = getPrimaryIngredientMeta(menu);
+  const presets = getPrimaryWeightPresets(meta.stdQty);
+
+  row.innerHTML = `<span class="text-xs font-semibold text-slate-500">Pilihan Cepat:</span>` + presets.map(v => {
+    const isStd = Math.abs(v - meta.stdQty) < 0.001;
+    const isActive = Math.abs((Number(currentPrimaryQty) || 0) - v) < 0.001;
+    const cls = isActive
+      ? "px-3 py-1.5 rounded-xl border-2 border-[#B5212A] bg-rose-50 text-xs font-bold text-[#B5212A] shadow-2xs transition"
+      : "px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:border-[#B5212A] transition";
+    const label = `${formatStockQty(v)} ${escHtml(meta.unit)}${isStd ? ' (Standar)' : ''}`;
+    return `<button type="button" onclick="setPrimaryWeightPreset(${v})" class="${cls}">${label}</button>`;
+  }).join('');
+}
+
+function applyPrimaryWeight(val, source = 'top') {
+  const menu = getActiveMenu(selectedMenuKey);
+  const meta = getPrimaryIngredientMeta(menu);
+  const rawStr = String(val ?? '').trim();
+  const parsed = parseFloat(rawStr);
+  const hasValidNum = Number.isFinite(parsed) && parsed > 0;
+
+  currentPrimaryQty = hasValidNum ? Number(parsed.toFixed(2)) : 0;
+  const ratio = hasValidNum ? (currentPrimaryQty / meta.stdQty) : 0;
+  currentTargetPcs = hasValidNum ? Math.max(1, Math.round(meta.perBatch * ratio)) : 0;
+
+  const topInp = document.getElementById('primaryWeightInput');
+  if (source !== 'top' && topInp) {
+    topInp.value = hasValidNum ? formatStockQty(currentPrimaryQty) : rawStr;
+  }
+
+  const rowInputs = document.querySelectorAll('#recipeIngredientCards .ingredient-qty-input');
+  if (rowInputs.length > 0) {
+    rowInputs.forEach(inp => {
+      const idx = parseInt(inp.getAttribute('data-index'), 10);
+      const ing = (menu.ingredients || [])[idx];
+      if (!ing) return;
+      if (idx === 0) {
+        if (source !== 'row0') {
+          inp.value = hasValidNum ? formatStockQty(currentPrimaryQty) : rawStr;
+        }
+      } else {
+        inp.value = hasValidNum ? formatStockQty(ing.qty * ratio) : '0';
+      }
+    });
+    evaluateStage1MaterialStatus();
+  } else {
+    renderIngredientsList();
+  }
+
+  renderPrimaryWeightPresets();
+  updateMenuSummary();
+}
+
+function handlePrimaryWeightChange(val) {
+  applyPrimaryWeight(val, 'top');
+}
+
+function modifyPrimaryWeight(delta) {
+  const cur = Number(currentPrimaryQty) || 0;
+  const next = Math.max(0.5, Number((cur + delta).toFixed(2)));
+  const inp = document.getElementById('primaryWeightInput');
+  if (inp) inp.value = formatStockQty(next);
+  applyPrimaryWeight(next, 'preset');
+}
+
+function setPrimaryWeightPreset(val) {
+  const next = Math.max(0.1, Number(Number(val).toFixed(2)) || 1);
+  const inp = document.getElementById('primaryWeightInput');
+  if (inp) inp.value = formatStockQty(next);
+  applyPrimaryWeight(next, 'preset');
+}
+
+function handleIngredientInputChange(index, val) {
+  if (Number(index) === 0) {
+    applyPrimaryWeight(val, 'row0');
+  } else {
+    evaluateStage1MaterialStatus();
+  }
 }
 
 function handleManualTargetChange(val) {
-  let num = parseInt(val) || 0;
-  if (num < 1) num = 1;
-  currentTargetPcs = num;
-  updateTargetPresetButtons(currentTargetPcs);
-  updateMenuSummary();
-  renderIngredientsList();
+  const menu = getActiveMenu(selectedMenuKey);
+  const meta = getPrimaryIngredientMeta(menu);
+  const target = Math.max(1, parseInt(val, 10) || meta.perBatch);
+  const weight = Number(((target / meta.perBatch) * meta.stdQty).toFixed(2));
+  setPrimaryWeightPreset(weight);
 }
 
 function modifyManualTarget(delta) {
-  let target = (currentTargetPcs || 100) + delta;
-  if (target < 10) target = 10;
-  const inp = document.getElementById('manualTargetInput');
-  if (inp) inp.value = target;
-  handleManualTargetChange(target);
+  modifyPrimaryWeight(delta >= 0 ? 1 : -1);
 }
 
 function setManualTargetPreset(val) {
-  const inp = document.getElementById('manualTargetInput');
-  if (inp) inp.value = val;
   handleManualTargetChange(val);
 }
 
-function updateTargetPresetButtons(val) {
-  [50, 100, 200, 300, 400, 500].forEach(p => {
-    const btn = document.getElementById('targetPreset' + p);
-    if (!btn) return;
-    if (val === p) {
-      btn.className = "px-3 py-1.5 rounded-xl border-2 border-[#B5212A] bg-rose-50 text-xs font-bold text-[#B5212A] shadow-2xs";
-    } else {
-      btn.className = "px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:border-[#B5212A]";
-    }
-  });
+function updateTargetPresetButtons() {
+  renderPrimaryWeightPresets();
 }
 
 function setDirectBatch(num) {
   const menu = getActiveMenu(selectedMenuKey);
-  const target = (menu.perBatch || 100) * num;
-  setManualTargetPreset(target);
+  const meta = getPrimaryIngredientMeta(menu);
+  setPrimaryWeightPreset(meta.stdQty * (Number(num) || 1));
 }
 
 function modifyBatch(delta) {
-  modifyManualTarget(delta * 50);
+  modifyPrimaryWeight(delta);
 }
 
 function updateMenuSummary() {
   const menu = getActiveMenu(selectedMenuKey);
-  const target = currentTargetPcs || 100;
+  const meta = getPrimaryIngredientMeta(menu);
+  const target = currentTargetPcs || 0;
+  const subEl = document.getElementById('primaryIngredientSubtext');
+  const unitEl = document.getElementById('primaryWeightUnit');
   const summaryBatch = document.getElementById('summaryBatchText');
+  const summaryWeight = document.getElementById('summaryPrimaryWeightText');
   const summaryTarget = document.getElementById('summaryTargetOutputText');
 
+  if (subEl) {
+    subEl.innerText = `${meta.name} • Standar ${formatStockQty(meta.stdQty)} ${meta.unit} = ${meta.perBatch} Pcs`;
+  }
+  if (unitEl) {
+    unitEl.innerText = meta.unit;
+  }
   if (summaryBatch) summaryBatch.innerText = menu.name;
-  if (summaryTarget) summaryTarget.innerText = `${target} Pcs`;
+  if (summaryWeight) summaryWeight.innerText = `${formatStockQty(currentPrimaryQty)} ${meta.unit} ${meta.name}`;
+  if (summaryTarget) summaryTarget.innerText = `~${target} Pcs`;
 }
 
 function formatStockQty(val) {
@@ -2010,11 +2131,17 @@ function renderIngredientsList() {
   container.innerHTML = '';
 
   const menu = getActiveMenu(selectedMenuKey);
-  const standardYield = menu.perBatch || 100;
-  const ratio = (currentTargetPcs || standardYield) / standardYield;
+  const meta = getPrimaryIngredientMeta(menu);
+  const standardYield = meta.perBatch;
+  const activeWeight = Number(currentPrimaryQty) > 0 ? Number(currentPrimaryQty) : meta.stdQty;
+  const ratio = activeWeight / meta.stdQty;
 
   (menu.ingredients || []).forEach((ing, index) => {
-    const totalQty = formatStockQty(ing.qty * ratio);
+    const isPrimary = index === 0;
+    const totalQty = isPrimary ? formatStockQty(activeWeight) : formatStockQty(ing.qty * ratio);
+    const primaryBadge = isPrimary
+      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wide bg-amber-100 text-amber-800 border border-amber-200 ml-1.5">Bahan Utama</span>`
+      : '';
     const div = document.createElement('div');
     div.id = `ing_card_${index}`;
     div.className = "flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-3 sm:p-3.5 bg-slate-50 border border-slate-200 rounded-2xl hover:border-blue-300 transition";
@@ -2023,7 +2150,7 @@ function renderIngredientsList() {
         <span id="ing_dot_${index}" class="w-2.5 h-2.5 rounded-full bg-[#1E4E8C] shrink-0 mt-1"></span>
         <div class="min-w-0">
           <div class="flex items-center flex-wrap gap-y-0.5">
-            <span class="font-bold text-xs text-slate-800">${escHtml(ing.name)}</span>
+            <span class="font-bold text-xs text-slate-800">${escHtml(ing.name)}</span>${primaryBadge}
           </div>
           <span class="text-[10px] text-slate-400 block">Takaran standar: ${formatStockQty(ing.qty)} ${escHtml(ing.unit)} per ${standardYield} Pcs</span>
           <span id="ing_stock_badge_${index}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200 mt-1">Memuat stok gudang...</span>
@@ -2031,15 +2158,15 @@ function renderIngredientsList() {
       </div>
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 ml-auto">
         <span class="text-[11px] text-slate-500 font-semibold hidden sm:inline">Timbangan:</span>
-        <input type="number" step="0.01" min="0"
+        <input type="number" step="${isPrimary ? '0.5' : '0.01'}" min="0"
           id="ing_input_${index}"
           data-index="${index}"
           data-name="${escHtml(ing.name)}"
           data-unit="${escHtml(ing.unit)}"
           value="${totalQty}"
           onfocus="this.select()"
-          oninput="evaluateStage1MaterialStatus()"
-          class="ingredient-qty-input w-20 sm:w-24 p-1.5 sm:p-2 text-right font-black text-xs sm:text-sm text-[#0F2C59] bg-white border-2 border-slate-200 focus:border-[#3A86FF] focus:bg-white rounded-xl shadow-inner transition outline-none" />
+          oninput="handleIngredientInputChange(${index}, this.value)"
+          class="ingredient-qty-input w-20 sm:w-24 p-1.5 sm:p-2 text-right font-black text-xs sm:text-sm text-[#0F2C59] bg-white border-2 ${isPrimary ? 'border-amber-300 focus:border-[#B5212A]' : 'border-slate-200 focus:border-[#3A86FF]'} focus:bg-white rounded-xl shadow-inner transition outline-none" />
         <span class="text-xs text-slate-600 font-bold w-8 text-left">${escHtml(ing.unit)}</span>
       </div>
     `;
@@ -2065,7 +2192,8 @@ function getEditedIngredients() {
       };
     });
   }
-  const ratio = (currentTargetPcs || 100) / (menu.perBatch || 100);
+  const meta = getPrimaryIngredientMeta(menu);
+  const ratio = (Number(currentPrimaryQty) > 0 ? Number(currentPrimaryQty) : meta.stdQty) / meta.stdQty;
   return (menu.ingredients || []).map(ing => ({
     name: ing.name,
     qty: parseFloat((ing.qty * ratio).toFixed(2)),
@@ -2080,6 +2208,12 @@ async function handleStartProduction() {
     showToast("Toko Belum Dibuka", "Silakan tekan tombol Buka Toko terlebih dahulu.", "warning");
     return;
   }
+  if (!Number.isFinite(Number(currentPrimaryQty)) || Number(currentPrimaryQty) <= 0) {
+    showToast("Berat Bahan Utama Belum Diisi", "Masukkan berat bahan utama lebih dari 0 terlebih dahulu.", "warning");
+    document.getElementById('primaryWeightInput')?.focus();
+    return;
+  }
+
   const { shortages } = evaluateStage1MaterialStatus();
   if (shortages.length > 0) {
     const details = shortages
@@ -6124,6 +6258,11 @@ window.addIngredientRow = addIngredientRow;
 window.recalculateModalHpp = recalculateModalHpp;
 window.saveRecipeForm = saveRecipeForm;
 window.deleteRecipe = deleteRecipe;
+window.handlePrimaryWeightChange = handlePrimaryWeightChange;
+window.modifyPrimaryWeight = modifyPrimaryWeight;
+window.setPrimaryWeightPreset = setPrimaryWeightPreset;
+window.renderPrimaryWeightPresets = renderPrimaryWeightPresets;
+window.handleIngredientInputChange = handleIngredientInputChange;
 window.handleManualTargetChange = handleManualTargetChange;
 window.modifyManualTarget = modifyManualTarget;
 window.setManualTargetPreset = setManualTargetPreset;
